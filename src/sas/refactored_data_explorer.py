@@ -2,7 +2,6 @@ import logging
 import os.path
 from collections.abc import Iterator
 from functools import cached_property
-from os.path import basename
 
 from PySide6.QtCore import Qt, Signal, Slot
 from PySide6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDragMoveEvent, QDropEvent
