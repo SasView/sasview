@@ -198,8 +198,8 @@ class NewDataExplorer(QWidget):
         new_paths = []
         for path in paths:
             if os.path.isdir(path):
-                with os.scandir(paths[0]) as entries:
-                    new_paths.append(
+                with os.scandir(path) as entries:
+                    new_paths.extend(
                         sorted(entry.path for entry in entries if entry.is_file() and not entry.name.startswith(".")))
             elif os.path.isfile(path):
                 new_paths.append(path)
