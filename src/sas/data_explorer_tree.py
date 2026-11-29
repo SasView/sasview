@@ -46,9 +46,11 @@ def tracked_data_type(data: TrackedData) -> str:
     """The filter key (see FILTER_TYPES) for the kind of item this is."""
     if isinstance_fix(data, 'Perspective'):
         return "Perspective"
-    # A trend is a series of data and is sent to perspectives like data, so it
-    # is filtered along with it.
-    # TODO: Theories and plots aren't tracked yet; classify them once they are.
+    if isinstance(data, Trend):
+        return "Trend"
+    if isinstance(data, TrackedPlot):
+        return "Plot"
+    # TODO: Theories aren't tracked yet; classify them once they are.
     return "Data"
 
 

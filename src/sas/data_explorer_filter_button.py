@@ -5,6 +5,7 @@ from PySide6.QtWidgets import QMenu, QToolButton, QWidget
 # The item types the explorer can show or hide: key -> menu label.
 FILTER_TYPES: dict[str, str] = {
     "Data": "Data",
+    "Trend": "Trends",
     "Perspective": "Perspectives",
     "Theory": "Theories",
     "Plot": "Plots",
@@ -28,7 +29,8 @@ class DataExplorerFilterButton(QToolButton):
     the explorer shows. Everything is shown by default; while anything is
     hidden, the funnel is filled in so it's clear the view is filtered."""
 
-    filters_changed = Signal()
+    # Carries shown_types(), the keys of the item types to show.
+    filters_changed = Signal(object)
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -69,7 +71,7 @@ class DataExplorerFilterButton(QToolButton):
 
     def _on_toggled(self):
         self._update_state()
-        self.filters_changed.emit()
+        self.filters_changed.emit(self.shown_types())
 
     def _update_state(self):
         hidden = [FILTER_TYPES[key] for key, action in self._actions.items() if not action.isChecked()]

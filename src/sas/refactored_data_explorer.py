@@ -89,9 +89,7 @@ class NewDataExplorer(QWidget):
         self.tree_view.model().rowsInserted.connect(self.updateDropHint)
         self.tree_view.model().rowsRemoved.connect(self.updateDropHint)
         self.tree_view.model().modelReset.connect(self.updateDropHint)
-        self.filter_button.filters_changed.connect(
-            lambda: self.tree_view.setShownTypes(self.filter_button.shown_types())
-        )
+        self.filter_button.filters_changed.connect(self.tree_view.setShownTypes)
 
         # TODO: Is there a better name for this?
         self.final_row = QHBoxLayout()
