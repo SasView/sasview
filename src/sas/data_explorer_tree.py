@@ -3,7 +3,7 @@ from typing import TYPE_CHECKING, cast
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QCursor
-from PySide6.QtWidgets import QAbstractItemView, QDialog, QTreeWidget, QTreeWidgetItem, QTreeWidgetItemIterator, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QDialog, QTreeWidget, QTreeWidgetItem, QWidget
 
 from sasdata.data import SasData
 from sasdata.trend import NamedTrend, Trend
@@ -122,12 +122,11 @@ class DataExplorerTree(QTreeWidget):
         item.setData(0, Qt.ItemDataRole.UserRole, datum)
         self.insertTopLevelItem(self.indexOfTopLevelItem(self._load_row), item)
 
-    def updateNames(self):
-        iter = QTreeWidgetItemIterator(self)
-        while item := iter.value():
-            data = item.data(0, Qt.ItemDataRole.UserRole)
-            item.setText(0, tracked_data_name(data))
-            iter += 1
+    def updateNames(self, root: QTreeWidgetItem | None = None):
+        """Refresh the names of all data items under root (the whole tree by default)."""
+        for item in self._dataItems(root or self.invisibleRootItem()):
+            item.setText(0, tracked_data_name(item.data(0, Qt.ItemDataRole.UserRole)))
+            self.updateNames(item)
 
     def removeFromTable(
         self,
