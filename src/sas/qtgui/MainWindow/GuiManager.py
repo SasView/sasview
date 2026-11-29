@@ -146,9 +146,10 @@ class GuiManager:
             self.actionWhatsNew()
 
     def handleNewAssociation(self, datum1: TrackedData, datum2: TrackedData):
-        # Associations are validated as (perspective, data), so only datum1 can be a perspective.
-        if isinstance(datum1, NewPerspective):
-            datum1.receive(datum2)
+        # If any perspectives have new data, then they need to be notified.
+        for perspective, other in ((datum1, datum2), (datum2, datum1)):
+            if isinstance(perspective, NewPerspective):
+                perspective.receive(other)
 
         self.filesWidget.tree_view.addAssociation(datum1, datum2)
 

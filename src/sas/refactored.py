@@ -123,12 +123,11 @@ class Perspective(QDialog):
 
     @property
     def associatedData(self) -> list["TrackedData"]:
-        """Only returns data which is specified in `supported_data`."""
-        return [data for data in self._data_manager.get_all_associations(self)
-                if any(isinstance(data, t) for t in self.supported_data)]
+        """Only returns data which this perspective accepts (see `accepted_data`)."""
+        return [data for data in self._data_manager.get_all_associations(self) if self.accepts(data)]
 
     def _singleAssociatedItemOfType(self, expected_type: type) -> "TrackedData | None":
-        if self.supported_data != {expected_type} or self.supports_multiple_data:
+        if [data_format for data_format, _ in self.accepted_data] != [expected_type] or self.supports_multiple_data:
             raise ValueError(f"This property can only be used if the perspective only accepts one {expected_type.__name__} object.")
         if len(self.associatedData) == 0:
             return None
