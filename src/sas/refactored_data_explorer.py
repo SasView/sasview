@@ -189,12 +189,9 @@ class NewDataExplorer(QWidget):
             self._data_manager.add_data(measurement)
 
         if failures:
-            QMessageBox.critical(
-                self,
-                "Data Loading Error",
-                "The following files could not be loaded:\n\n" + "\n".join(failures),
-            )
-            logging.warning("The following files could not be loaded: " + "; ".join(failures))
+            message = "The following files could not be loaded:"
+            QMessageBox.critical(self, "Data Loading Error", f"{message}\n\n" + "\n".join(failures))
+            logging.warning(f"{message} " + "; ".join(failures))
 
     @staticmethod
     def _get_files_from_directories(paths):
