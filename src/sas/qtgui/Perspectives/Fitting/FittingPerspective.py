@@ -22,6 +22,7 @@ class FittingWindow(Perspective):
     tabsModifiedSignal = QtCore.Signal()
     fittingStartedSignal = QtCore.Signal(list)
     fittingStoppedSignal = QtCore.Signal(list)
+    _fitWidget: FittingWidget
 
     @property
     def title(self) -> str:
@@ -48,8 +49,8 @@ class FittingWindow(Perspective):
         self.lastTabClosed = None
         self.installEventFilter(self)
 
-        # Initialize the first tab
-        self.addFit(None)
+        # Initialize fitting widget.
+        self._fitWidget = FittingWidget(self.parent)
 
         # Deal with signals
         self.fittingStartedSignal.connect(self.onFittingStarted)
