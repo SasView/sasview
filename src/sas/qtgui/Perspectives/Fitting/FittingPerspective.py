@@ -47,12 +47,6 @@ class FittingWindow(Perspective):
         # Dataset index -> Fitting tab mapping
         self.dataToFitTab = {}
 
-        # The tabs need to be closeable
-        self.setTabsClosable(True)
-
-        # The tabs need to be movabe
-        self.setMovable(True)
-
         # Remember the last tab closed
         self.lastTabClosed = None
         self.installEventFilter(self)
@@ -61,7 +55,6 @@ class FittingWindow(Perspective):
         self.addFit(None)
 
         # Deal with signals
-        self.tabCloseRequested.connect(self.tabCloses)
         self.fittingStartedSignal.connect(self.onFittingStarted)
         self.fittingStoppedSignal.connect(self.onFittingStopped)
 
@@ -81,13 +74,6 @@ class FittingWindow(Perspective):
         self.gpu_options_widget = GPUOptions()
 
         self.updateWindowTitle()
-
-        # Add new tab mini-button
-        self.plusButton = QtWidgets.QToolButton(self)
-        self.plusButton.setText("+")
-        self.setCornerWidget(self.plusButton)
-        self.plusButton.setToolTip("Add a new Fit Page")
-        self.plusButton.clicked.connect(lambda: self.addFit(None))
 
     def eventFilter(self, widget, event):
         if event.type() == QtCore.QEvent.KeyPress:
