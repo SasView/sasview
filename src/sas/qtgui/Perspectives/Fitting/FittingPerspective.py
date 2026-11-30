@@ -73,15 +73,6 @@ class FittingWindow(Perspective):
 
         self.updateWindowTitle()
 
-    def eventFilter(self, widget, event):
-        if event.type() == QtCore.QEvent.KeyPress:
-            key = event.key()
-            # check for Ctrl-T press
-            if key == QtCore.Qt.Key_T and event.modifiers() == QtCore.Qt.ControlModifier:
-                self.addClosedTab()
-                return True
-        return QtCore.QObject.eventFilter(self, widget, event)
-
     def updateWindowTitle(self):
         """
         Update the window title with the current optimizer name
