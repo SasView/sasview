@@ -159,43 +159,6 @@ class FittingWindow(Perspective):
         else:
             event.ignore()
 
-    def addFit(self, data, is_batch=False, tab_index=None):
-        """
-        Add a new tab for passed data
-        """
-        if tab_index is None:
-            tab_index = self.maxIndex
-        else:
-            self.maxIndex = tab_index
-        tab	= FittingWidget(parent=self.parent, data=data, tab_id=tab_index)
-        tab.is_batch_fitting = is_batch
-
-        # Add this tab to the object library so it can be retrieved by scripting/jupyter
-        tab_name = self.getTabName(is_batch=is_batch)
-        ObjectLibrary.addObject(tab_name, tab)
-        self.tabs.append(tab)
-        if data:
-            self.updateFitDict(data, tab_name)
-        self.maxIndex = self.nextAvailableTabIndex()
-
-        icon = QtGui.QIcon()
-        if is_batch:
-            icon.addPixmap(QtGui.QPixmap("src/sas/qtgui/images/icons/layers.svg"))
-        self.addTab(tab, icon, tab_name)
-        # Show the new tab
-        self.setCurrentWidget(tab)
-        # Notify listeners
-        self.tabsModifiedSignal.emit()
-
-    def nextAvailableTabIndex(self):
-        """
-        Returns the index of the next available tab
-        """
-        # account for ConstraintWidget ids which are >300
-        max_tab = max((tab.tab_id for tab in self.tabs
-                       if not isinstance(tab, ConstraintWidget)), default=0) + 1
-        return max_tab
-
     def updateFitDict(self, item_key, tab_name):
         """
         Create a list if none exists and append if there's already a list
@@ -205,24 +168,6 @@ class FittingWindow(Perspective):
             self.dataToFitTab[item_key_str].append(tab_name)
         else:
             self.dataToFitTab[item_key_str] = [tab_name]
-
-    def dataDeleted(self, index_list):
-        """
-        Delete fit tabs referencing given data
-        """
-        if not index_list or not self.dataToFitTab:
-            return
-        for index_to_delete in index_list:
-            index_to_delete_str = str(index_to_delete)
-            orig_dict = copy.deepcopy(self.dataToFitTab)
-            for tab_key in orig_dict.keys():
-                if index_to_delete_str in tab_key:
-                    for tab_name in orig_dict[tab_key]:
-                        self.closeTabByName(tab_name)
-                        # assure that lastTabClosed is null if it references the deleted data
-                        if self.lastTabClosed and tab_name == "FitPage"+str(self.lastTabClosed.tab_id):
-                                self.lastTabClosed = None
-                    self.dataToFitTab.pop(tab_key)
 
     def allowBatch(self):
         """
