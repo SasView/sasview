@@ -112,30 +112,13 @@ class FittingWindow(Perspective):
     def serializeAll(self):
         return self.serializeAllFitpage()
 
-    def serializeAllFitpage(self):
-        # serialize all active fitpages and return
-        # a dictionary: {data_id: fitpage_state}
-        state = {}
-        for i, tab in enumerate(self.tabs):
-            tab_state = self.getSerializedFitpage(tab)
-            for key, value in tab_state.items():
-                if key in state:
-                    state[key].update(value)
-                else:
-                    state[key] = value
-        return state
-
-    def serializeCurrentPage(self):
-        # serialize current(active) fitpage
-        return self.getSerializedFitpage(self.currentTab)
-
-    def getSerializedFitpage(self, tab):
+    def getSerializedFitpage(self):
         """
         get serialize requested fit tab
         """
         state = {}
-        fitpage_state = tab.getFitPage()
-        fitpage_state += tab.getFitModel()
+        fitpage_state = self._fitWidget.getFitPage()
+        fitpage_state += self._fitWidget.getFitModel()
         # put the text into dictionary
         line_dict = {}
         for line in fitpage_state:
