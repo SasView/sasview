@@ -57,14 +57,11 @@ class FittingWindow(Perspective):
         self.lastTabClosed = None
         self.installEventFilter(self)
 
-        self.communicator = GuiUtils.communicator
-
         # Initialize the first tab
         self.addFit(None)
 
         # Deal with signals
         self.tabCloseRequested.connect(self.tabCloses)
-        self.communicator.dataDeletedSignal.connect(self.dataDeleted)
         self.fittingStartedSignal.connect(self.onFittingStarted)
         self.fittingStoppedSignal.connect(self.onFittingStopped)
 
