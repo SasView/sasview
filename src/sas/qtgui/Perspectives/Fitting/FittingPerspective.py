@@ -142,19 +142,6 @@ class FittingWindow(Perspective):
     def preferences(self):
         return [self.fit_options_widget, self.gpu_options_widget]
 
-    def currentTabDataId(self):
-        """
-        Returns the data ID of the current tab
-        """
-        tab_id = []
-        if not self.currentTab.data:
-            return tab_id
-        for item in self.currentTab.all_data:
-            data = GuiUtils.dataFromItem(item)
-            tab_id.append(data.id)
-
-        return tab_id
-
     def updateFromParameters(self, parameters):
         """
         Pass the update parameters to the current fit page
@@ -221,21 +208,6 @@ class FittingWindow(Perspective):
             self.dataToFitTab[item_key_str].append(tab_name)
         else:
             self.dataToFitTab[item_key_str] = [tab_name]
-
-    def getTabName(self, is_batch=False):
-        """
-        Get the new tab name, based on the number of fitting tabs so far
-        """
-        page_name = "BatchPage" if is_batch else "FitPage"
-        page_name = page_name + str(self.maxIndex)
-        return page_name
-
-    def getCSTabName(self):
-        """
-        Get the new tab name, based on the number of fitting tabs so far
-        """
-        page_name = "Const. & Simul. Fit"
-        return page_name
 
     def dataDeleted(self, index_list):
         """
