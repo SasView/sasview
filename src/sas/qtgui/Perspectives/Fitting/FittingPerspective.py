@@ -40,9 +40,6 @@ class FittingWindow(Perspective):
         # Max index for adding new, non-clashing tab names
         self.maxIndex = 1
 
-        # Dataset index -> Fitting tab mapping
-        self.dataToFitTab = {}
-
         # Remember the last tab closed
         self.lastTabClosed = None
         self.installEventFilter(self)
@@ -158,16 +155,6 @@ class FittingWindow(Perspective):
             event.accept()
         else:
             event.ignore()
-
-    def updateFitDict(self, item_key, tab_name):
-        """
-        Create a list if none exists and append if there's already a list
-        """
-        item_key_str = str(item_key)
-        if item_key_str in list(self.dataToFitTab.keys()):
-            self.dataToFitTab[item_key_str].append(tab_name)
-        else:
-            self.dataToFitTab[item_key_str] = [tab_name]
 
     def allowBatch(self):
         """
