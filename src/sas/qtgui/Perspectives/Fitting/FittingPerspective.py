@@ -99,24 +99,24 @@ class FittingWindow(Perspective):
         self._allow_close = value
 
     def clipboard_copy(self):
-        if self.currentFittingWidget is not None:
-            self.currentFittingWidget.clipboard_copy()
+        if self._fitWidget is not None:
+            self._fitWidget.clipboard_copy()
 
     def clipboard_paste(self):
-        if self.currentFittingWidget is not None:
-            self.currentFittingWidget.clipboard_paste()
+        if self._fitWidget is not None:
+            self._fitWidget.clipboard_paste()
 
     def excel_clipboard_copy(self):
-        if self.currentFittingWidget is not None:
-            self.currentFittingWidget.clipboard_copy_excel()
+        if self._fitWidget is not None:
+            self._fitWidget.clipboard_copy_excel()
 
     def latex_clipboard_copy(self):
-        if self.currentFittingWidget is not None:
-            self.currentFittingWidget.clipboard_copy_latex()
+        if self._fitWidget is not None:
+            self._fitWidget.clipboard_copy_latex()
 
     def save_parameters(self):
-        if self.currentFittingWidget is not None:
-            self.currentFittingWidget.save_parameters()
+        if self._fitWidget is not None:
+            self._fitWidget.save_parameters()
 
     def serializeAll(self):
         return self.serializeAllFitpage()
@@ -447,17 +447,9 @@ class FittingWindow(Perspective):
         return self.currentWidget()
 
     @property
-    def currentFittingWidget(self) -> FittingWidget | None:
-        current_tab = self.currentTab
-        if isinstance(current_tab, FittingWidget):
-            return current_tab
-        else:
-            return None
-
-    @property
     def undo_stack(self):
         """Return undo stack for the currently selected fitting tab."""
-        fitting_widget = self.currentFittingWidget
+        fitting_widget = self._fitWidget
         return None if fitting_widget is None else fitting_widget.undo_stack
 
     def getFitTabs(self):
@@ -508,7 +500,7 @@ class FittingWindow(Perspective):
 
     def getReport(self) -> ReportData | None:
         """ Get the report from the current tab"""
-        fitting_widget = self.currentFittingWidget
+        fitting_widget = self._fitWidget
         return None if fitting_widget is None else fitting_widget.getReport()
 
     @property
