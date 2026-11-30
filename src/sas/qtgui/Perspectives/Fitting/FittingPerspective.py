@@ -259,15 +259,6 @@ class FittingWindow(Perspective):
             if any([page_name in tab for tab in tabs_for_fitting]):
                 tab_object.enableInteractiveElements()
 
-    def getCurrentStateAsXml(self):
-        """
-        Returns an XML version of the current state
-        """
-        state = {}
-        for tab in self.tabs:
-            pass
-        return state
-
     @property
     def undo_stack(self):
         """Return undo stack for the currently selected fitting tab."""
