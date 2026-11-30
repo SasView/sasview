@@ -146,7 +146,7 @@ class FittingWindow(Perspective):
         """
         Pass the update parameters to the current fit page
         """
-        self.currentTab.createPageForParameters(parameters)
+        self._fitWidget.createPageForParameters(parameters)
 
     def closeEvent(self, event):
         """
@@ -338,13 +338,6 @@ class FittingWindow(Perspective):
         for tab in self.tabs:
             pass
         return state
-
-    @property
-    def currentTab(self): # TODO: More pythonic name
-        """
-        Returns the tab widget currently shown
-        """
-        return self.currentWidget()
 
     @property
     def undo_stack(self):
