@@ -23,11 +23,8 @@ class FittingWindow(Perspective):
     fittingStartedSignal = QtCore.Signal(list)
     fittingStoppedSignal = QtCore.Signal(list)
 
-    name = "Fitting"
-    ext = "fitv"
-
     @property
-    def title(self):
+    def title(self) -> str:
         """ Window title"""
         return "Fitting Perspective"
 
