@@ -107,12 +107,9 @@ class FittingWindow(Perspective):
         if self._fitWidget is not None:
             self._fitWidget.save_parameters()
 
-    def serializeAll(self):
-        return self.serializeAllFitpage()
-
     def getSerializedFitpage(self):
         """
-        get serialize requested fit tab
+        Serialise the fit widget within this perspective.
         """
         state = {}
         fitpage_state = self._fitWidget.getFitPage()
