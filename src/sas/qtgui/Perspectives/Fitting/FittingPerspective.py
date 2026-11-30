@@ -6,8 +6,6 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 import sas.qtgui.Utilities.GuiUtils as GuiUtils
 import sas.qtgui.Utilities.ObjectLibrary as ObjectLibrary
-from sas.qtgui.Perspectives.Fitting.Constraint import Constraint
-from sas.qtgui.Perspectives.Fitting.ConstraintWidget import ConstraintWidget
 from sas.qtgui.Perspectives.Fitting.FittingOptions import FittingOptions
 from sas.qtgui.Perspectives.Fitting.FittingWidget import FittingWidget
 from sas.qtgui.Perspectives.Fitting.GPUOptions import GPUOptions
@@ -162,30 +160,6 @@ class FittingWindow(Perspective):
         Pass the update parameters to the current fit page
         """
         self.currentTab.createPageForParameters(parameters)
-
-    def updateFromConstraints(self, constraint_dict):
-        """
-        Updates all tabs with constraints present in *constraint_dict*, where
-        *constraint_dict*  keys are the fit page name, and the value is a
-        list of constraints. A constraint is represented by a list [value,
-        param, value_ex, validate, function] of attributes of a Constraint
-        object
-        """
-        for fit_page_name, constraint_list in constraint_dict.items():
-            tab = self.getTabByName(fit_page_name)
-            for constraint_param in constraint_list:
-                if constraint_param is not None and len(constraint_param) == 5:
-                    constraint = Constraint()
-                    constraint.value = constraint_param[0]
-                    constraint.func = constraint_param[4]
-                    constraint.param = constraint_param[1]
-                    constraint.value_ex = constraint_param[2]
-                    constraint.validate = constraint_param[3]
-                    model_key = tab.getModelKey(constraint)
-                    tab.addConstraintToRow(constraint=constraint,
-                                           row=tab.getRowFromName(
-                                               constraint_param[1]),
-                                           model_key=model_key)
 
     def closeEvent(self, event):
         """
@@ -431,42 +405,6 @@ class FittingWindow(Perspective):
         Returns the list of fitting tabs
         """
         return [tab for tab in self.tabs if isinstance(tab, FittingWidget)]
-
-    def getActiveConstraintList(self):
-        """
-        Returns a list of the constraints for all fitting tabs. Constraints
-        are a tuple of strings (parameter, expression) e.g. ('M1.scale',
-        'M2.scale + 2')
-        """
-        constraints = []
-        for tab in self.getFitTabs():
-            tab_name = tab.modelName()
-            tab_constraints = tab.getConstraintsForAllModels()
-            constraints.extend((tab_name + "." + par, expr) for par, expr in tab_constraints)
-
-        return constraints
-
-    def getSymbolDictForConstraints(self):
-        """
-        Returns a dictionary containing all the symbols in  all constrained tabs
-        and their values.
-        """
-        symbol_dict = {}
-        for tab in self.getFitTabs():
-            symbol_dict.update(tab.getSymbolDict())
-        return symbol_dict
-
-    def getConstraintTab(self):
-        """
-        Returns the constraint tab, or None if no constraint tab is active
-        """
-        if any(isinstance(tab, ConstraintWidget) for tab in self.tabs):
-            constraint_tab = next(tab
-                                  for tab in self.tabs
-                                  if isinstance(tab, ConstraintWidget))
-        else:
-            constraint_tab = None
-        return constraint_tab
 
     @property
     def supports_reports(self) -> bool:
