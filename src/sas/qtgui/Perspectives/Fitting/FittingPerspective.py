@@ -264,49 +264,6 @@ class FittingWindow(Perspective):
                        if not isinstance(tab, ConstraintWidget)), default=0) + 1
         return max_tab
 
-    def addClosedTab(self):
-        """
-        Recover the deleted tab.
-        The tab is held in self.lastTabClosed
-        """
-        if self.lastTabClosed is None:
-            return
-        tab = self.lastTabClosed
-        icon = QtGui.QIcon()
-        # tab_name = self.getTabName()
-        tab_name = "FitPage" + str(tab.tab_id)
-        ObjectLibrary.addObject(tab_name, tab)
-        self.addTab(tab, icon, tab_name)
-        # Update the list of tabs
-        self.tabs.append(tab)
-        # Show the new tab
-        self.setCurrentWidget(tab)
-        # lastTabClosed is no longer valid
-        self.lastTabClosed = None
-        # Notify listeners
-        self.tabsModifiedSignal.emit()
-
-    def addConstraintTab(self):
-        """
-        Add a new C&S fitting tab
-        """
-        tabs = [isinstance(tab, ConstraintWidget) for tab in self.tabs]
-        if any(tabs):
-            # We already have a C&S tab: show it
-            self.setCurrentIndex(tabs.index(True))
-            return
-        tab	= ConstraintWidget(parent=self)
-        # Add this tab to the object library so it can be retrieved by scripting/jupyter
-        tab_name = self.getCSTabName() # TODO update the tab name scheme
-        ObjectLibrary.addObject(tab_name, tab)
-        self.tabs.append(tab)
-        icon = QtGui.QIcon()
-        icon.addPixmap(QtGui.QPixmap("src/sas/qtgui/images/icons/link.svg"))
-        self.addTab(tab, icon, tab_name)
-
-        # This will be the last tab, so set the index accordingly
-        self.setCurrentIndex(self.count()-1)
-
     def updateFitDict(self, item_key, tab_name):
         """
         Create a list if none exists and append if there's already a list
@@ -331,62 +288,6 @@ class FittingWindow(Perspective):
         """
         page_name = "Const. & Simul. Fit"
         return page_name
-
-    def closeTabByIndex(self, index):
-        """
-        Close/delete a tab with the given index.
-        No checks on validity of the index.
-        """
-        try:
-            ObjectLibrary.deleteObjectByRef(self.tabs[index])
-            self.removeTab(index)
-            # can't just delete the tab, since we still hold a reference to it
-            # del self.tabs[index]
-            # Instead, we just recreate self.tabs without the deleted tab
-            self.tabs = [tab for tab in self.tabs if tab is not self.tabs[index]]
-            self.tabsModifiedSignal.emit()
-        except IndexError:
-            # The tab might have already been deleted previously
-            pass
-
-    def resetTab(self, index):
-        """
-        Adds a new tab and removes the last tab
-        as a way of resetting the fit tabs
-        """
-        # If data on tab empty - do nothing
-        if index in self.tabs and not self.tabs[index].data:
-            return
-        # Add a new, empy tab
-        self.addFit(None)
-        # Remove the previous last tab
-        self.tabCloses(index)
-
-    def tabCloses(self, index):
-        """
-        Update local bookkeeping on tab close
-        """
-        # update the last-tab closed information
-        # this should be done only for regular fitting
-        if not isinstance(self.tabs[index], ConstraintWidget) and \
-              not self.tabs[index].is_batch_fitting:
-            self.lastTabClosed = self.tabs[index]
-
-        # don't remove the last tab
-        if len(self.tabs) <= 1:
-            # remove the tab from the tabbed group
-            self.resetTab(index)
-            return
-        self.closeTabByIndex(index)
-
-    def closeTabByName(self, tab_name):
-        """
-        Given name of the fitting tab - close it
-        """
-        for tab_index in range(len(self.tabs)):
-            if self.tabText(tab_index) == tab_name:
-                self.tabCloses(tab_index)
-        pass # debug hook
 
     def dataDeleted(self, index_list):
         """
@@ -600,25 +501,6 @@ class FittingWindow(Perspective):
         else:
             constraint_tab = None
         return constraint_tab
-
-    def getTabByName(self, name):
-        """
-        Returns the tab with with attribute name *name*
-        """
-        assert isinstance(name, str)
-        for tab in self.tabs:
-            if hasattr(tab, 'modelName') and tab.modelName() == name:
-                return tab
-        return None
-
-    def reset(self):
-        """
-        Reset the fitting perspective to an empty state
-        """
-        while self.count() > 0:
-            self.closeTabByIndex(0)
-        # Add an empty fit tab
-        self.addFit(None)
 
     @property
     def supports_reports(self) -> bool:
