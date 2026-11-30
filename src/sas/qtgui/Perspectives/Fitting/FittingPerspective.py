@@ -11,12 +11,12 @@ from sas.qtgui.Perspectives.Fitting.ConstraintWidget import ConstraintWidget
 from sas.qtgui.Perspectives.Fitting.FittingOptions import FittingOptions
 from sas.qtgui.Perspectives.Fitting.FittingWidget import FittingWidget
 from sas.qtgui.Perspectives.Fitting.GPUOptions import GPUOptions
-from sas.qtgui.Perspectives.perspective import Perspective
+from sas.refactored import Perspective
 from sas.qtgui.Utilities.Reports.reportdata import ReportData
 from sas.system.config import config
 
 
-class FittingWindow(QtWidgets.QTabWidget, Perspective):
+class FittingWindow(Perspective):
     """
     """
     tabsModifiedSignal = QtCore.Signal()
