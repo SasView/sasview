@@ -127,18 +127,27 @@ def process_requirements_file(file_path: Path, output_directory: Path) -> Path:
     return new_path
 
 
-def get_qt_version(requirements_file: Path) -> tuple[str, str]:
+def get_qt_version(requirements_file: Path, override_qt_version: str | None) -> tuple[str, str]:
     """Retrieves the version of QT we are using from the PySide dependency that
     is being used.
 
+    Returns a tuple where the first string is the major version, and the second
+    string includes the patch number. For example, if the version is 6.12.1, the
+    tuple returned will be ('6.12', '6.12.1')
+
     """
-    with open(requirements_file) as f:
-        for req in requirements.parse(f):
-            if cast(str, req.name).lower() == "pyside6":
-                _, raw_version_str = req.specs[0]
-                # Only get the major, and minor numbers; ignore the patch number.
-                return ".".join(raw_version_str.split(".")[:2]), raw_version_str
-    raise ValueError("PySide6 is missing in the supplied requirements file.")
+    if override_qt_version:
+        raw_version_str = override_qt_version
+    else:
+        with open(requirements_file) as f:
+            for req in requirements.parse(f):
+                if cast(str, req.name).lower() == "pyside6":
+                    _, raw_version_str = req.specs[0]
+                    # Only get the major, and minor numbers; ignore the patch number.
+                    break
+            if not raw_version_str:
+                raise ValueError("PySide6 is missing in the supplied requirements file.")
+    return ".".join(raw_version_str.split(".")[:2]), raw_version_str
 
 
 def generate_main_manifest(
@@ -223,12 +232,13 @@ def check_requirements(files: Files) -> bool:
     default=Path.cwd() / "outputs",
     help="The directory where the generated files will be placed.",
 )
+@option("--qt-version", help="Override the QT version used for the Flatpak.", default=None)
 @option(
     "--sasview-version",
     required=True,
     help="The version of SasView the Flatpak is being built for. This should be the tag (excluding the 'v') of SasView the Flatpak will build.",
 )
-def main(output_dir: Path, sasview_version: str):
+def main(output_dir: Path, sasview_version: str, qt_version: str | None):
     """This command will update the Flatpak manifest files which are in turn
     used to build the Flatpak. It will update all the Python depdendencies to
     match the pins which are specified in the requirements files, and update the
