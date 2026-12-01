@@ -32,16 +32,6 @@ class FittingWindow(Perspective):
 
         super().__init__(data_manager, parent)
 
-        # List of active fits
-        self.tabs = []
-
-        # Max index for adding new, non-clashing tab names
-        self.maxIndex = 1
-
-        # Remember the last tab closed
-        self.lastTabClosed = None
-        self.installEventFilter(self)
-
         # Initialize fitting widget.
         self._parent = parent
         self.layout = QVBoxLayout(self)
