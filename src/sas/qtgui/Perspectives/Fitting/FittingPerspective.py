@@ -1,16 +1,17 @@
-from sas.qtgui.Utilities.Reports.reportdata import ReportData
-from sas.qtgui.Perspectives.UndoRedo import UndoStack
-from sasdata.data import SasMeasurement
 from typing import override
-from PySide6.QtWidgets import QWidget, QVBoxLayout
-from sas.data_manager import NewDataManager, TrackedData
 
 from bumps import options
 from PySide6 import QtCore
+from PySide6.QtWidgets import QVBoxLayout, QWidget
 
+from sasdata.data import SasMeasurement
+
+from sas.data_manager import NewDataManager, TrackedData
 from sas.qtgui.Perspectives.Fitting.FittingOptions import FittingOptions
 from sas.qtgui.Perspectives.Fitting.FittingWidget import FittingWidget
 from sas.qtgui.Perspectives.Fitting.GPUOptions import GPUOptions
+from sas.qtgui.Perspectives.UndoRedo import UndoStack
+from sas.qtgui.Utilities.Reports.reportdata import ReportData
 from sas.refactored import Perspective
 from sas.system.config import config
 
