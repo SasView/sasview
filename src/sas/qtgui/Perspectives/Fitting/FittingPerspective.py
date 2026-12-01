@@ -200,7 +200,7 @@ class FittingWindow(Perspective):
     def supports_reports(self) -> bool:
         return True
 
-    def getReport(self) -> list[str]:
+    def getReport(self) -> ReportData:
         """ Get the report from the current tab"""
         return self._fitWidget.getReport()
 
