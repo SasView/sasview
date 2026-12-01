@@ -195,17 +195,15 @@ class FittingWindow(Perspective):
         self.updateWindowTitle()
 
     def onFittingStarted(self):
-        """
-        Notify tabs listed in tabs_for_fitting
-        that the fitting thread started
+        """Notify fitting widget that the fitting thread started
+
         """
         self._fitWidget.disableInteractiveElements()
 
 
     def onFittingStopped(self):
-        """
-        Notify tabs listed in tabs_for_fitting
-        that the fitting thread stopped
+        """Notify fitting widget that the fitting thread stopped
+
         """
         self._fitWidget.enableInteractiveElements()
 
