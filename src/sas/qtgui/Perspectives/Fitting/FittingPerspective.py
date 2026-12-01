@@ -22,9 +22,8 @@ from sas.system.config import config
 class FittingWindow(Perspective):
     """
     """
-    tabsModifiedSignal = QtCore.Signal()
-    fittingStartedSignal = QtCore.Signal(list)
-    fittingStoppedSignal = QtCore.Signal(list)
+    fittingStartedSignal = QtCore.Signal()
+    fittingStoppedSignal = QtCore.Signal()
     _fitWidget: FittingWidget
     _parent: QWidget | None
 
