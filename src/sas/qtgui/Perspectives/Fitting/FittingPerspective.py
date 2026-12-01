@@ -1,5 +1,7 @@
+from sasdata.data import SasMeasurement
+from typing import override
 from PySide6.QtWidgets import QWidget
-from sas.data_manager import NewDataManager
+from sas.data_manager import NewDataManager, TrackedData
 import copy
 
 import numpy
@@ -25,9 +27,19 @@ class FittingWindow(Perspective):
     _fitWidget: FittingWidget
 
     @property
+    @override
     def title(self) -> str:
-        """ Window title"""
-        return "Fitting Perspective"
+        return "Fitting"
+
+    @property
+    @override
+    def supported_data(self) -> set[type[TrackedData]]:
+        return {SasMeasurement}
+
+    @property
+    @override
+    def supports_multiple_data(self) -> bool:
+        return False
 
     def __init__(self, data_manager: NewDataManager,  parent: QWidget | None = None):
 
