@@ -1,7 +1,7 @@
 from sas.qtgui.Perspectives.UndoRedo import UndoStack
 from sasdata.data import SasMeasurement
 from typing import override
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QWidget, QVBoxLayout
 from sas.data_manager import NewDataManager, TrackedData
 import copy
 
@@ -26,6 +26,7 @@ class FittingWindow(Perspective):
     fittingStartedSignal = QtCore.Signal(list)
     fittingStoppedSignal = QtCore.Signal(list)
     _fitWidget: FittingWidget
+    _parent: QWidget | None
 
     def __init__(self, data_manager: NewDataManager,  parent: QWidget | None = None):
 
@@ -42,7 +43,9 @@ class FittingWindow(Perspective):
         self.installEventFilter(self)
 
         # Initialize fitting widget.
-        self._fitWidget = FittingWidget(self.parent)
+        self._parent = parent
+        self.layout = QVBoxLayout()
+        self.initFitWidget()
 
         # Deal with signals
         self.fittingStartedSignal.connect(self.onFittingStarted)
@@ -79,6 +82,18 @@ class FittingWindow(Perspective):
     @override
     def supports_multiple_data(self) -> bool:
         return False
+
+    def initFitWidget(self):
+        # If we already have a fit widget, we're going to remove it, and replace
+        # it with a new one.
+        new_widget = FittingWidget(self._parent, self.associatedSasMeasurement)
+        if self._fitWidget:
+            # TODO: We might want to warn the user if they've modified some of the
+            # parameters in the widget, as these will all be removed.
+            self.layout(self._fitWidget, new_widget)
+            self._fitWidget.hide()
+            self._fitWidget.deleteLater()
+        self._fitWidget = new_widget
 
     def updateWindowTitle(self):
         """
