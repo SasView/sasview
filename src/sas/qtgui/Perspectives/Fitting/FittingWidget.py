@@ -3359,7 +3359,8 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
             kernel_module = self.logic.kernel_module
         if kernel_module is None:
             return {}
-        poly_model = self.polydispersity_widget.poly_model
+        poly_model = self.polydispersity_wifrom sas.qtgui.Utilities.Reports.reportdata import ReportData
+dget.poly_model
         result = {}
         for row in range(poly_model.rowCount()):
             name_item = poly_model.item(row, 0)
@@ -3508,7 +3509,7 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
             'd_up': d_up,
         }
 
-    def getReport(self) -> list[str]:
+    def getReport(self) -> ReportData:
         """
         Create and return HTML report with parameters and charts
         """
