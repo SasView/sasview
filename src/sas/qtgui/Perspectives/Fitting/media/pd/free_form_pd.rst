@@ -148,7 +148,7 @@ Notes and Caveats
         instructions, and activate that environment.
      2. In the same environment, install the CuPy package that matches your
         CUDA version, for example ``pip install cupy-cuda12x`` for CUDA 12. See
-        the CuPy installation guide for the right package.
+        the `CuPy installation guide <https://docs.cupy.dev/en/stable/install.html#installing-cupy-from-pypi>`__ for the right package.
      3. Launch SasView from that environment with ``python -m sas``.
 
 **2D data**
