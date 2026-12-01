@@ -173,6 +173,9 @@ class FittingWindow(Perspective):
         else:
             event.ignore()
 
+    # TODO: Serialisation code has been stripped out, but this is still true
+    # because the intention is to return this functionality, although it will
+    # function in a different way.
     def isSerializable(self):
         """
         Tell the caller that this perspective writes its state
