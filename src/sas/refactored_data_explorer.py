@@ -1,3 +1,4 @@
+from sas.qtgui.Perspectives.Fitting.FittingPerspective import FittingWindow
 import logging
 import os.path
 from collections.abc import Iterator
@@ -34,7 +35,7 @@ from sas.stored_item import StoredItem
 # FIXME: Linter is complaining about DummyPew
 perspectives: dict[str, None | Perspective] = {
     "Corfunc": None,
-    "Fitting": None,
+    "Fitting": FittingWindow,
     "Invariant": None,
     "Inversion": InversionWidget,
     "Dummy": DummyPerspective,
