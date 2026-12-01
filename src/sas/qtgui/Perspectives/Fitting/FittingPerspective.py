@@ -221,12 +221,6 @@ class FittingWindow(Perspective):
         fitting_widget = self._fitWidget
         return None if fitting_widget is None else fitting_widget.undo_stack
 
-    def getFitTabs(self):
-        """
-        Returns the list of fitting tabs
-        """
-        return [tab for tab in self.tabs if isinstance(tab, FittingWidget)]
-
     @property
     def supports_reports(self) -> bool:
         return True
