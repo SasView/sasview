@@ -83,6 +83,14 @@ class FittingWindow(Perspective):
     def supports_multiple_data(self) -> bool:
         return False
 
+    @override
+    def newData(self):
+        # TODO: This print statement is here for testing purposes only. Its only
+        # here because Fitting can't handle SasMeasurement objects yet. It'll be
+        # removed later once this functionality is restored.
+        print("Placeholder - data sent")
+        self.initFitWidget()
+
     def initFitWidget(self):
         # If we already have a fit widget, we're going to remove it, and replace
         # it with a new one.
