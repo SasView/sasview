@@ -1,3 +1,5 @@
+from PySide6.QtWidgets import QWidget
+from sas.data_manager import NewDataManager
 import copy
 
 import numpy
@@ -27,12 +29,9 @@ class FittingWindow(Perspective):
         """ Window title"""
         return "Fitting Perspective"
 
-    def __init__(self, parent=None, data=None):
+    def __init__(self, data_manager: NewDataManager,  parent: QWidget | None = None):
 
-        super().__init__()
-
-        self.parent = parent
-        self._data = data
+        super().__init__(data_manager, parent)
 
         # List of active fits
         self.tabs = []
