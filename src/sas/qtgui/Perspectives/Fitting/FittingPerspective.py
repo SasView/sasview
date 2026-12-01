@@ -3,19 +3,14 @@ from sasdata.data import SasMeasurement
 from typing import override
 from PySide6.QtWidgets import QWidget, QVBoxLayout
 from sas.data_manager import NewDataManager, TrackedData
-import copy
 
-import numpy
 from bumps import options
-from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtCore
 
-import sas.qtgui.Utilities.GuiUtils as GuiUtils
-import sas.qtgui.Utilities.ObjectLibrary as ObjectLibrary
 from sas.qtgui.Perspectives.Fitting.FittingOptions import FittingOptions
 from sas.qtgui.Perspectives.Fitting.FittingWidget import FittingWidget
 from sas.qtgui.Perspectives.Fitting.GPUOptions import GPUOptions
 from sas.refactored import Perspective
-from sas.qtgui.Utilities.Reports.reportdata import ReportData
 from sas.system.config import config
 
 
