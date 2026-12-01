@@ -45,7 +45,7 @@ class FittingWindow(Perspective):
         # Initialize fitting widget.
         self._parent = parent
         self.layout = QVBoxLayout()
-        self.initFitWidget()
+        self._fitWidget = FittingWidget(self._parent)
 
         # Deal with signals
         self.fittingStartedSignal.connect(self.onFittingStarted)
@@ -89,18 +89,15 @@ class FittingWindow(Perspective):
         # here because Fitting can't handle SasMeasurement objects yet. It'll be
         # removed later once this functionality is restored.
         print("Placeholder - data sent")
-        self.initFitWidget()
+        self.reinitFitWidget()
 
-    def initFitWidget(self):
-        # If we already have a fit widget, we're going to remove it, and replace
-        # it with a new one.
+    def reinitFitWidget(self):
         new_widget = FittingWidget(self._parent, self.associatedSasMeasurement)
-        if self._fitWidget:
-            # TODO: We might want to warn the user if they've modified some of the
-            # parameters in the widget, as these will all be removed.
-            self.layout(self._fitWidget, new_widget)
-            self._fitWidget.hide()
-            self._fitWidget.deleteLater()
+        # TODO: We might want to warn the user if they've modified some of the
+        # parameters in the widget, as these will all be removed.
+        self.layout.replaceWidget(self._fitWidget, new_widget)
+        self._fitWidget.hide()
+        self._fitWidget.deleteLater()
         self._fitWidget = new_widget
 
     def updateWindowTitle(self):
