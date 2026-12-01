@@ -2,6 +2,7 @@ import glob
 import logging
 import os
 import time
+import json
 from unittest.mock import MagicMock
 
 import pytest
@@ -1351,7 +1352,6 @@ class FittingWidgetTest:
         A constraint on a polydisperse parameter is saved with the fit page and
         restored when the project is loaded (#2735)
         """
-        import json
 
         # select model: cylinder / cylinder, with polydispersity
         widget.cbCategory.setCurrentIndex(widget.cbCategory.findText("Cylinder"))
