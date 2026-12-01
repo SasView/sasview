@@ -159,20 +159,6 @@ class FittingWindow(Perspective):
         """
         self._fitWidget.createPageForParameters(parameters)
 
-    def closeEvent(self, event):
-        """
-        Overwrite QDialog close method to allow for custom widget close
-        """
-        # The window hosting the perspective (attached or detached) is owned by the
-        # WorkspaceManager, which disposes of it on an accepted close and minimises
-        # it when the close is refused.
-        if self._allow_close:
-            # reset the closability flag
-            self.setClosable(value=False)
-            event.accept()
-        else:
-            event.ignore()
-
     # TODO: Serialisation code has been stripped out, but this is still true
     # because the intention is to return this functionality, although it will
     # function in a different way.
