@@ -31,9 +31,6 @@ class Files:
     prefer_wheels: Path
     ignore_pkgs: Path
     input_manifest_file: Path
-    requirements_dev_file: Path | None = None
-    requirements_file: Path | None = None
-    flatpak_requirements_file: Path | None = None
 
     def verify(self) -> bool:
         if not (
@@ -48,10 +45,18 @@ class Files:
             return False
         return True
 
-    def process(self, output_directory: Path):
-        self.requirements_dev_file = process_requirements_file(self.raw_requirements_dev_file, output_directory)
-        self.requirements_file = process_requirements_file(self.raw_requirements_file, output_directory)
-        self.flatpak_requirements_file = process_requirements_file(self.raw_flatpak_requirements_file, output_directory)
+    def process(self, output_directory: Path) -> "ProcessedFiles":
+        return ProcessedFiles(
+            raw_requirements_dev_file=self.raw_requirements_dev_file,
+            raw_requirements_file=self.raw_requirements_file,
+            raw_flatpak_requirements_file=self.raw_flatpak_requirements_file,
+            prefer_wheels=self.prefer_wheels,
+            ignore_pkgs=self.ignore_pkgs,
+            input_manifest_file=self.input_manifest_file,
+            requirements_dev_file=process_requirements_file(self.raw_requirements_dev_file, output_directory),
+            requirements_file=process_requirements_file(self.raw_requirements_file, output_directory),
+            flatpak_requirements_file=process_requirements_file(self.raw_flatpak_requirements_file, output_directory),
+        )
 
     @classmethod
     def generate(cls) -> Self:
@@ -63,6 +68,13 @@ class Files:
             ignore_pkgs=Path("ignore_packages.txt"),
             input_manifest_file=Path("org.sasview.sasview.yml.in"),
         )
+
+
+@dataclass
+class ProcessedFiles(Files):
+    requirements_dev_file: Path
+    requirements_file: Path
+    flatpak_requirements_file: Path
 
 
 class ManifestTemplate(Template):
@@ -246,31 +258,37 @@ def main(output_dir: Path, sasview_version: str, qt_version: str | None):
     files = Files.generate()
     if not check_requirements(files) or not check_flatpak_available() or not check_pip_generator_on_path():
         exit(1)
-    files.process(output_dir)
-    qt_version, qt_version_with_patch = get_qt_version(files.requirements_file, qt_version)
+    processed_files = files.process(output_dir)
+    qt_version, qt_version_with_patch = get_qt_version(processed_files.requirements_file, qt_version)
     install_sdk(qt_version)
-    prefer_wheels = packages_str(files.prefer_wheels)
-    ignore_pkgs = packages_str(files.ignore_pkgs)
+    prefer_wheels = packages_str(processed_files.prefer_wheels)
+    ignore_pkgs = packages_str(processed_files.ignore_pkgs)
     if not output_dir.is_dir():
         output_dir.mkdir()
     generate_requirements(
-        files.flatpak_requirements_file,
+        processed_files.flatpak_requirements_file,
         output_dir / "python3-requirements-source-build.json",
         prefer_wheels,
         ignore_pkgs,
         qt_version,
     )
     generate_requirements(
-        files.requirements_dev_file,
+        processed_files.requirements_dev_file,
         output_dir / "python3-requirements-dev.json",
         prefer_wheels,
         ignore_pkgs,
         qt_version,
     )
     generate_requirements(
-        files.requirements_file, output_dir / "python3-requirements.json", prefer_wheels, ignore_pkgs, qt_version
+        processed_files.requirements_file,
+        output_dir / "python3-requirements.json",
+        prefer_wheels,
+        ignore_pkgs,
+        qt_version,
     )
-    generate_main_manifest(files.input_manifest_file, output_dir, qt_version, qt_version_with_patch, sasview_version)
+    generate_main_manifest(
+        processed_files.input_manifest_file, output_dir, qt_version, qt_version_with_patch, sasview_version
+    )
 
 
 if __name__ == "__main__":
