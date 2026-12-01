@@ -167,66 +167,11 @@ class FittingWindow(Perspective):
         else:
             event.ignore()
 
-    def allowBatch(self):
-        """
-        Tell the caller that we accept multiple data instances
-        """
-        return True
-
-    def allowSwap(self):
-        """
-        Tell the caller that you can swap data
-        """
-        return True
-
     def isSerializable(self):
         """
         Tell the caller that this perspective writes its state
         """
         return True
-
-    def setData(self, data_item=None, is_batch=False, tab_index=None):
-        """
-        Assign new dataset to the fitting instance
-        Obtain a QStandardItem object and dissect it to get Data1D/2D
-        Pass it over to the calculator
-        """
-        assert data_item is not None
-
-        if not isinstance(data_item, list):
-            msg = "Incorrect type passed to the Fitting Perspective"
-            raise AttributeError(msg)
-
-        if not isinstance(data_item[0], QtGui.QStandardItem):
-            msg = "Incorrect type passed to the Fitting Perspective"
-            raise AttributeError(msg)
-
-        if is_batch:
-            # Just create a new fit tab. No empty batchFit tabs
-            self.addFit(data_item, is_batch=is_batch)
-            return
-
-        items = [data_item] if is_batch else data_item
-        for data in items:
-            # Find the first unassigned tab.
-            # If none, open a new tab.
-            available_tabs = [tab.acceptsData() for tab in self.tabs]
-            tab_ids = [tab.tab_id for tab in self.tabs]
-
-            if tab_index is not None:
-                if tab_index not in tab_ids:
-                    self.addFit(data, is_batch=is_batch, tab_index=tab_index)
-                else:
-                    self.setCurrentIndex(tab_index-1)
-                    self.swapData(data)
-                return
-            if numpy.any(available_tabs):
-                first_good_tab = available_tabs.index(True)
-                self.tabs[first_good_tab].dataFromItems(data)
-                tab_name = str(self.tabText(first_good_tab))
-                self.updateFitDict(data, tab_name)
-            else:
-                self.addFit(data, is_batch=is_batch)
 
     def onFittingOptionsChange(self, fit_engine):
         """
