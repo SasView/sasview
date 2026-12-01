@@ -184,37 +184,20 @@ class FittingWindow(Perspective):
         # Update the title
         self.updateWindowTitle()
 
-    def onFittingStarted(self, tabs_for_fitting=None):
+    def onFittingStarted(self):
         """
         Notify tabs listed in tabs_for_fitting
         that the fitting thread started
         """
-        assert(isinstance(tabs_for_fitting, list))
-        assert(len(tabs_for_fitting)>0)
+        self._fitWidget.disableInteractiveElements()
 
-        for tab_object in self.tabs:
-            if not isinstance(tab_object, FittingWidget):
-                continue
-            page_name = "Page%s"%tab_object.tab_id
-            if any([page_name in tab for tab in tabs_for_fitting]):
-                tab_object.disableInteractiveElements()
 
-        pass
-
-    def onFittingStopped(self, tabs_for_fitting=None):
+    def onFittingStopped(self):
         """
         Notify tabs listed in tabs_for_fitting
         that the fitting thread stopped
         """
-        assert(isinstance(tabs_for_fitting, list))
-        assert(len(tabs_for_fitting)>0)
-
-        for tab_object in self.tabs:
-            if not isinstance(tab_object, FittingWidget):
-                continue
-            page_name = "Page%s"%tab_object.tab_id
-            if any([page_name in tab for tab in tabs_for_fitting]):
-                tab_object.enableInteractiveElements()
+        self._fitWidget.enableInteractiveElements()
 
     @property
     def undo_stack(self) -> UndoStack:
