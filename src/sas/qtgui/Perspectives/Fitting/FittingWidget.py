@@ -3752,7 +3752,7 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
 
         param_list.append(['model_name', str(self.cbModel.currentText())])
 
-        def constraintTuple(constraint: Constraint | None) -> tuple:
+        def constraintTuple(constraint: Constraint | None) -> tuple[str | float, str | None, str | None, bool, str | None] | tuple[()]:
             """
             Serialize a constraint as (value, param, value_ex, validate, func), or () if there is none.
             """
