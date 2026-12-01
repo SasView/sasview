@@ -1,3 +1,4 @@
+from sas.qtgui.Perspectives.UndoRedo import UndoStack
 from sasdata.data import SasMeasurement
 from typing import override
 from PySide6.QtWidgets import QWidget
@@ -216,19 +217,17 @@ class FittingWindow(Perspective):
                 tab_object.enableInteractiveElements()
 
     @property
-    def undo_stack(self):
+    def undo_stack(self) -> UndoStack:
         """Return undo stack for the currently selected fitting tab."""
-        fitting_widget = self._fitWidget
-        return None if fitting_widget is None else fitting_widget.undo_stack
+        return self._fitWidget.undo_stack
 
     @property
     def supports_reports(self) -> bool:
         return True
 
-    def getReport(self) -> ReportData | None:
+    def getReport(self) -> list[str]:
         """ Get the report from the current tab"""
-        fitting_widget = self._fitWidget
-        return None if fitting_widget is None else fitting_widget.getReport()
+        return self._fitWidget.getReport()
 
     @property
     def supports_fitting_menu(self) -> bool:
