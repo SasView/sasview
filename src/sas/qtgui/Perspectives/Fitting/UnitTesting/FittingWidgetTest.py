@@ -1,8 +1,8 @@
 import glob
+import json
 import logging
 import os
 import time
-import json
 from unittest.mock import MagicMock
 
 import pytest
