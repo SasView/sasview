@@ -27,21 +27,6 @@ class FittingWindow(Perspective):
     fittingStoppedSignal = QtCore.Signal(list)
     _fitWidget: FittingWidget
 
-    @property
-    @override
-    def title(self) -> str:
-        return "Fitting"
-
-    @property
-    @override
-    def supported_data(self) -> set[type[TrackedData]]:
-        return {SasMeasurement}
-
-    @property
-    @override
-    def supports_multiple_data(self) -> bool:
-        return False
-
     def __init__(self, data_manager: NewDataManager,  parent: QWidget | None = None):
 
         super().__init__(data_manager, parent)
@@ -79,6 +64,21 @@ class FittingWindow(Perspective):
         self.gpu_options_widget = GPUOptions()
 
         self.updateWindowTitle()
+
+    @property
+    @override
+    def title(self) -> str:
+        return "Fitting"
+
+    @property
+    @override
+    def supported_data(self) -> set[type[TrackedData]]:
+        return {SasMeasurement}
+
+    @property
+    @override
+    def supports_multiple_data(self) -> bool:
+        return False
 
     def updateWindowTitle(self):
         """
