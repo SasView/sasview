@@ -1,4 +1,3 @@
-from sas.qtgui.Perspectives.Fitting.FittingPerspective import FittingWindow
 import logging
 import os.path
 from collections.abc import Iterator
@@ -26,6 +25,7 @@ from sas.data_explorer_tree import DataExplorerTree
 from sas.data_items import PlotItem, SasDataItem
 from sas.data_manager import NewDataManager as DataManager
 from sas.dummy_perspective import DummyPerspective
+from sas.qtgui.Perspectives.Fitting.FittingPerspective import FittingWindow
 from sas.qtgui.Perspectives.Inversion.InversionWidget import InversionWidget
 from sas.qtgui.Utilities.MuMag.MuMag import MuMag
 from sas.refactored import Perspective, number_perspective
