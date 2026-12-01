@@ -1,3 +1,4 @@
+from sas.qtgui.Utilities.Reports.reportdata import ReportData
 from sas.qtgui.Perspectives.UndoRedo import UndoStack
 from sasdata.data import SasMeasurement
 from typing import override
@@ -102,24 +103,19 @@ class FittingWindow(Perspective):
         self._allow_close = value
 
     def clipboard_copy(self):
-        if self._fitWidget is not None:
-            self._fitWidget.clipboard_copy()
+        self._fitWidget.clipboard_copy()
 
     def clipboard_paste(self):
-        if self._fitWidget is not None:
-            self._fitWidget.clipboard_paste()
+        self._fitWidget.clipboard_paste()
 
     def excel_clipboard_copy(self):
-        if self._fitWidget is not None:
-            self._fitWidget.clipboard_copy_excel()
+        self._fitWidget.clipboard_copy_excel()
 
     def latex_clipboard_copy(self):
-        if self._fitWidget is not None:
-            self._fitWidget.clipboard_copy_latex()
+        self._fitWidget.clipboard_copy_latex()
 
     def save_parameters(self):
-        if self._fitWidget is not None:
-            self._fitWidget.save_parameters()
+        self._fitWidget.save_parameters()
 
     def getSerializedFitpage(self):
         """
