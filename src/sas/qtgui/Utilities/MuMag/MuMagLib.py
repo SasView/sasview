@@ -112,7 +112,7 @@ class MuMagLib:
         a_min_q = parameters.exchange_A_min.to_units_of(parse_unit("J/m"))
         a_max_q = parameters.exchange_A_max.to_units_of(parse_unit("J/m"))
 
-        a_values = Quantity(np.linspace(a_min_q.value, a_max_q.value, parameters.exchange_A_n),
+        a_values = Quantity(np.linspace(np.max([0, a_min_q.value]), a_max_q.value, parameters.exchange_A_n),
                             parse_unit("J/m"))
 
         if parameters.experiment_geometry == ExperimentGeometry.PERPENDICULAR:
@@ -147,7 +147,8 @@ class MuMagLib:
 
 
         """
-
+        if not np.isfinite(A) or A < 0:
+            raise FitFailure(f"A must be positive and finite; received A = {A}")
         # Get matrices from the input data
         n_data = len(trend.data)
 
@@ -180,7 +181,7 @@ class MuMagLib:
 
         # Micromagnetic Model
         internal_field = Quantity(
-            (applied_field - demagnetising_field).value.reshape(-1, 1),
+            (np.maximum((applied_field - demagnetising_field).value, 0)).reshape(-1, 1),
             applied_field.units)
         magnetic_scattering_length = (
             (2 * A) / (MuMagLib.mu_0 * Quantity(saturation_magnetisation.value.reshape(-1, 1), saturation_magnetisation.units) * internal_field)) ** 0.5
@@ -277,7 +278,8 @@ class MuMagLib:
 
 
             """
-
+        if not np.isfinite(A) or A < 0:
+            raise FitFailure(f"A must be positive and finite; received A = {A}")
         # Get matrices from the input data
         n_data = len(trend.data)
 
@@ -285,9 +287,9 @@ class MuMagLib:
             values = np.array([float(v) for v in trend.get_trend_values(axis_name)])
             return Quantity(values, parse_unit("mT"))
 
-        applied_field = convert_trend_values(trend, "applied_magnetic_field") / MuMagLib.mu_0
-        demagnetising_field = convert_trend_values(trend, "demagnetizing_field") / MuMagLib.mu_0
-        saturation_magnetisation = convert_trend_values(trend, "saturation_magnetization") / MuMagLib.mu_0
+        applied_field = convert_trend_values(trend, "applied_field") / MuMagLib.mu_0
+        demagnetising_field = convert_trend_values(trend, "demagnetising_field") / MuMagLib.mu_0
+        saturation_magnetisation = convert_trend_values(trend, "saturation_magnetisation") / MuMagLib.mu_0
 
         q = Quantity(
             np.array([datum.abscissae.axes[0].in_units_of(parse_unit("1/m"))[:max_q_index]
@@ -310,7 +312,7 @@ class MuMagLib:
 
         # Micromagnetic Model
         internal_field = Quantity(
-            (applied_field - demagnetising_field).value.reshape(-1, 1),
+            (np.maximum((applied_field - demagnetising_field).value, 0)).reshape(-1, 1),
             applied_field.units)
         magnetic_scattering_length = (
             (2 * A) / (MuMagLib.mu_0 * Quantity(saturation_magnetisation.value.reshape(-1, 1), saturation_magnetisation.units) * internal_field)) ** 0.5
@@ -411,18 +413,45 @@ class MuMagLib:
         x_4 = x_3 + 0.5 * ((x_2 - x_3) ** 2 * (y_3 - y_1) + (x_1 - x_3) ** 2 * (y_2 - y_3)) \
               / ((x_2 - x_3) * (y_3 - y_1) + (x_1 - x_3) * (y_2 - y_3))
 
-        for i in range(200):
-            convergence = np.abs((2 * (x_4 - x_3) / (x_4 + x_3)).value)
-            if convergence < epsilon:
-                break
+        lower_bound = max(0.0, min(x_1, x_3))
+        upper_bound = max(x_1, x_3)
 
-            refined_least_squared_data = least_squares_function(trend, x_3, max_q_index)
+        if not lower_bound <= x_4 <= upper_bound:
+            MuMagLib.logger.warning(
+                "Exchange stiffness refinement stopped: interpolated value "
+                "A=%s is outside the valid range [%s, %s]. Are the parameters correct?",
+                x_4,
+                max(0.0, min(x_1, x_3)),
+                max(x_1, x_3),
+            )
+            x_4 = max(0.0, min(x_1, x_3))
+            # Get the least squares data to return it and update plots
+            refined_least_squared_data = least_squares_function(data, x_4)
+        else:
+            for i in range(200):
+                convergence = np.abs((2 * (x_4 - x_3) / (x_4 + x_3)).value)
+                if convergence < epsilon:
+                    break
 
-            x_1, x_2, x_3 = x_2, x_3, x_4
-            y_1, y_2, y_3 = y_2, y_3, refined_least_squared_data.exchange_A_chi_sq
+                refined_least_squared_data = least_squares_function(trend, x_3, max_q_index)
 
-            x_4 = x_3 + 0.5 * ((x_2 - x_3) ** 2 * (y_3 - y_1) + (x_1 - x_3) ** 2 * (y_2 - y_3)) \
-                  / ((x_2 - x_3) * (y_3 - y_1) + (x_1 - x_3) * (y_2 - y_3))
+                x_1, x_2, x_3 = x_2, x_3, x_4
+                y_1, y_2, y_3 = y_2, y_3, refined_least_squared_data.exchange_A_chi_sq
+
+                x_4 = x_3 + 0.5 * ((x_2 - x_3) ** 2 * (y_3 - y_1) + (x_1 - x_3) ** 2 * (y_2 - y_3)) \
+                        / ((x_2 - x_3) * (y_3 - y_1) + (x_1 - x_3) * (y_2 - y_3))
+
+                if not lower_bound <= x_4 <= upper_bound:
+                    MuMagLib.logger.warning(
+                        "Exchange stiffness refinement stopped: interpolated value "
+                        "A=%s is outside the valid range [%s, %s]. Are the parameters correct?",
+                        x_4,
+                        max(0.0, min(x_1, x_3)),
+                        max(x_1, x_3),
+                    )
+                    x_4 = max(0.0, min(x_1, x_3))
+                # Get the least squares data for the found best A value to return it and update plots
+                refined_least_squared_data = least_squares_function(data, x_4)
 
         return refined_least_squared_data
 
