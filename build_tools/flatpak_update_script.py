@@ -46,6 +46,15 @@ class Files:
         return True
 
     def process(self, output_directory: Path) -> "ProcessedFiles":
+        requirements_dev_file, already_used = process_requirements_file(
+            self.raw_requirements_dev_file, output_directory
+        )
+        requirements_file, already_used = process_requirements_file(
+            self.raw_requirements_file, output_directory, already_used
+        )
+        flatpak_requirements_file, _ = process_requirements_file(
+            self.raw_flatpak_requirements_file, output_directory, already_used
+        )
         return ProcessedFiles(
             raw_requirements_dev_file=self.raw_requirements_dev_file,
             raw_requirements_file=self.raw_requirements_file,
@@ -53,9 +62,9 @@ class Files:
             prefer_wheels=self.prefer_wheels,
             ignore_pkgs=self.ignore_pkgs,
             input_manifest_file=self.input_manifest_file,
-            requirements_dev_file=process_requirements_file(self.raw_requirements_dev_file, output_directory),
-            requirements_file=process_requirements_file(self.raw_requirements_file, output_directory),
-            flatpak_requirements_file=process_requirements_file(self.raw_flatpak_requirements_file, output_directory),
+            requirements_dev_file=requirements_dev_file,
+            requirements_file=requirements_file,
+            flatpak_requirements_file=flatpak_requirements_file,
         )
 
     @classmethod
@@ -123,7 +132,9 @@ def generate_requirements(
     )
 
 
-def process_requirements_file(file_path: Path, output_directory: Path) -> Path:
+def process_requirements_file(
+    file_path: Path, output_directory: Path, already_included: list[str] = []
+) -> tuple[Path, list[str]]:
     """This function is needed to remove references to other requirement files
     because the Flatpak builder tool needs to read each file in an isolated
     container. This function completely strips these references because SasView
@@ -131,12 +142,12 @@ def process_requirements_file(file_path: Path, output_directory: Path) -> Path:
     just be copied where these references appears."""
     with open(file_path) as f:
         lines = f.readlines()
-    new_lines = [l for l in lines if "-r " not in l and "-e " not in l]
+    new_lines = [l for l in lines if "-r " not in l and "-e " not in l and l not in already_included]
     new_path = output_directory / "processed_requirements" / file_path.name
     new_path.parent.mkdir(parents=True, exist_ok=True)
     with open(new_path, "w") as f:
         f.writelines(new_lines)
-    return new_path
+    return new_path, new_lines
 
 
 def get_qt_version(requirements_file: Path, override_qt_version: str | None) -> tuple[str, str]:
