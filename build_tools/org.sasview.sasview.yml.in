@@ -20,6 +20,12 @@ build-options:
     SHIBOKEN_DEBUG_LEVEL: full
     PKG_CONFIG_PATH: /app/lib64/pkgconfig:/app/lib/pkgconfig:/app/share/pkgconfig:/usr/lib/pkgconfig:/usr/share/pkgconfig
 modules:
+  - name: libyaml
+    buildsystem: autotools
+    sources:
+      - type: git
+        url: https://github.com/yaml/libyaml.git
+        tag: 0.2.7
   - name: ruby
     buildsystem: autotools
     sources:
