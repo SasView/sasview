@@ -4,7 +4,7 @@ from unittest import mock
 import pytest
 from PySide6.QtWidgets import QFileDialog
 
-from sasdata.data_io.importers.import_ascii import load_data
+from sasdata.data_io.importers.import_ascii import AsciiImporter
 from sasdata.dataset_types import angle_dim, one_dim, two_dim
 
 from sas.ascii_dialog.dialog import AsciiDialog
@@ -40,8 +40,9 @@ class AsciiDialogDatasetTypeTest:
         assert dialog.params.dataset_type == dataset_type
         # Used to fail for 2D data with "Columns don't match the dataset type", and for I vs Phi data with
         # "Current unit doesn't seem to exist" as the I column was given the unit of the previous column
-        data = load_data(dialog.params)[0]
-        assert set(data._data_contents) == columns
+        importer = AsciiImporter(params=dialog.params)
+        data = importer.load_data()
+        assert set(data["data.txt"]._data_contents) == columns
 
 
 class AsciiDialogUnloadTest:
