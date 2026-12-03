@@ -82,6 +82,10 @@ class Perspective(QDialog):
 
     def receive(self, datum: "TrackedData"):
         """Called once data has been associated with this perspective."""
+        # Plots are output the perspective attaches to itself, not data sent to
+        # it, so there is nothing to handle (the data manager also exempts them).
+        if isinstance(datum, TrackedPlot):
+            return
         handler = self.handler_for(datum)
         if handler is None:
             raise ValueError(f"{self.title} does not accept {datum}.")
