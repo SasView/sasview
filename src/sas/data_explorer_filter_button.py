@@ -83,6 +83,9 @@ class DataExplorerFilterButton(QToolButton):
         self.update()
 
     def paintEvent(self, event):
+        """Draw the button's funnel icon by hand rather than using an icon file,
+        so it follows the palette colours. It's outlined normally, and filled
+        with the highlight colour while any item type is hidden."""
         super().paintEvent(event)
         filtering = self.is_filtering()
         role = QPalette.ColorRole.Highlight if filtering else QPalette.ColorRole.ButtonText

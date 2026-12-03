@@ -143,9 +143,8 @@ class DataExplorerTree(QTreeWidget):
         """Show only the items whose type (see tracked_data_type) is in
         shown_types. Hiding an item hides everything under it."""
         self._shown_types = set(shown_types)
-        root = self.invisibleRootItem()
-        for i in range(root.childCount()):
-            self._apply_filter(root.child(i), recursive=True)
+        for item in self._dataItems(self.invisibleRootItem()):
+            self._apply_filter(item, recursive=True)
 
     def _apply_filter(self, item: QTreeWidgetItem, recursive: bool = False):
         datum = cast(TrackedData, item.data(0, Qt.ItemDataRole.UserRole))
@@ -155,8 +154,8 @@ class DataExplorerTree(QTreeWidget):
         if not self._is_visible(item):
             item.setSelected(False)
         if recursive:
-            for i in range(item.childCount()):
-                self._apply_filter(item.child(i), recursive=True)
+            for child in self._dataItems(item):
+                self._apply_filter(child, recursive=True)
 
     @staticmethod
     def _is_visible(item: QTreeWidgetItem | None) -> bool:
