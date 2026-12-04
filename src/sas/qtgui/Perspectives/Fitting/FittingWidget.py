@@ -51,6 +51,7 @@ from sas.qtgui.Plotting.Plotter import PlotterWidget
 from sas.qtgui.Plotting.PlotterData import Data1D, Data2D, DataRole
 from sas.qtgui.Utilities.BackgroundColor import BG_DEFAULT, BG_ERROR
 from sas.qtgui.Utilities.CategoryInstaller import CategoryInstaller
+from sas.qtgui.Utilities.Reports.reportdata import ReportData
 from sas.sascalc.fit import models
 from sas.sascalc.fit.BumpsFitting import BumpsFit as Fit
 from sas.system import HELP_SYSTEM
@@ -3508,7 +3509,7 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
             'd_up': d_up,
         }
 
-    def getReport(self) -> list[str]:
+    def getReport(self) -> ReportData:
         """
         Create and return HTML report with parameters and charts
         """
