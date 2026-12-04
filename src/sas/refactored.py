@@ -1,5 +1,6 @@
 import logging
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 
 # This is ugly but necessary to avoid a cyclic dependency
 from typing import TYPE_CHECKING, cast
@@ -7,6 +8,7 @@ from typing import TYPE_CHECKING, cast
 from PySide6.QtWidgets import QDialog, QWidget
 
 from sasdata.data import SasData, SasMeasurement
+from sasdata.dataset_types import DatasetType
 
 from sas.refactored_plotting.PlotModifiers import PlotModifier
 from sas.refactored_plotting.PlotWindow import PlotWindow
@@ -14,6 +16,25 @@ from sas.refactored_plotting.PlotWindow import PlotWindow
 if TYPE_CHECKING:
     from sas.data_manager import NewDataManager as DataManager
     from sas.data_manager import TrackedData, TrackedPlot
+
+# What a perspective can accept, written in one of two ways:
+#   - A DatasetType *instance*, e.g. one_dim: only SasData whose dataset_type is
+#     exactly that. Use this to accept some kinds of SasData but not others.
+#   - A class, e.g. SasData or Trend: any instance of that class.
+DataFormat = DatasetType | type
+
+# Called with the datum once it has been sent to the perspective.
+DataHandler = Callable[["TrackedData"], None]
+
+
+def matches_format(datum: "TrackedData", data_format: DataFormat) -> bool:
+    """Whether datum is of the given data format (see DataFormat)."""
+    if isinstance(data_format, DatasetType):
+        # The format is a dataset type like one_dim, so only SasData can match,
+        # and only if it is that type of dataset.
+        return isinstance(datum, SasData) and datum.dataset_type == data_format
+    # Otherwise the format is a class, so any instance of it (or of a subclass) matches.
+    return isinstance(datum, data_format)
 
 # TODO: None of these classes belong in here. This is a temporary location of
 # them so I can sketch out what they should look like.
@@ -39,8 +60,36 @@ class Perspective(QDialog):
 
     @property
     @abstractmethod
-    def supported_data(self) -> set[type["TrackedData"]]:
-        """The types of data that can be sent to the perspective"""
+    def accepted_data(self) -> list[tuple[DataFormat, DataHandler]]:
+        """Master list of the data formats this perspective accepts, each paired
+        with the handler that is called when data of that format is sent to it.
+        The first matching entry wins."""
+
+    def handler_for(self, datum: "TrackedData") -> DataHandler | None:
+        for data_format, handler in self.accepted_data:
+            if matches_format(datum, data_format):
+                return handler
+        return None
+
+    def accepts(self, datum: "TrackedData") -> bool:
+        return self.handler_for(datum) is not None
+
+    def rejection_reason(self, datum: "TrackedData") -> str | None:
+        """Why this datum can't be used even though its format is accepted, or
+        None if it can. Unlike accepts(), this is only checked when data is
+        actually sent, so Send stays enabled and the user is told the reason."""
+        return None
+
+    def receive(self, datum: "TrackedData"):
+        """Called once data has been associated with this perspective."""
+        # Plots are output the perspective attaches to itself, not data sent to
+        # it, so there is nothing to handle (the data manager also exempts them).
+        if isinstance(datum, TrackedPlot):
+            return
+        handler = self.handler_for(datum)
+        if handler is None:
+            raise ValueError(f"{self.title} does not accept {datum}.")
+        handler(datum)
 
     @property
     @abstractmethod
@@ -76,25 +125,13 @@ class Perspective(QDialog):
         self._data_manager.remove_data(self)
         logging.info(f'Perspective {self.title} done.')
 
-    # TODO: Maybe we want to pass the new association. I was thinking that
-    # perhaps the perspective will need to do a full update, and then this won't
-    # be relevant.
-    @abstractmethod
-    def newAssocation(self):
-        pass
-
-    @abstractmethod
-    def newData(self):
-        pass
-
     @property
     def associatedData(self) -> list["TrackedData"]:
-        """Only returns data which is specified in `supported_data`."""
-        return [data for data in self._data_manager.get_all_associations(self)
-                if any(isinstance(data, t) for t in self.supported_data)]
+        """Only returns data which this perspective accepts (see `accepted_data`)."""
+        return [data for data in self._data_manager.get_all_associations(self) if self.accepts(data)]
 
     def _singleAssociatedItemOfType(self, expected_type: type) -> "TrackedData | None":
-        if self.supported_data != {expected_type} or self.supports_multiple_data:
+        if [data_format for data_format, _ in self.accepted_data] != [expected_type] or self.supports_multiple_data:
             raise ValueError(f"This property can only be used if the perspective only accepts one {expected_type.__name__} object.")
         if len(self.associatedData) == 0:
             return None
