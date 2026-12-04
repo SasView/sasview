@@ -8,7 +8,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QHBoxLayout,
-    QLabel,
     QMessageBox,
     QPushButton,
     QStackedWidget,
@@ -23,6 +22,7 @@ from sasdata.data_io.importers import AsciiImporter
 from sas.ascii_dialog.dialog import AsciiDialog
 from sas.data_explorer_drop_hint import DropHint
 from sas.data_explorer_error_message import DataExplorerRemoveMessage
+from sas.data_explorer_filter_button import DataExplorerFilterButton
 from sas.data_explorer_tree import DataExplorerTree
 from sas.data_manager import NewDataManager as DataManager
 from sas.data_manager import isinstance_fix
@@ -69,17 +69,11 @@ class NewDataExplorer(QWidget):
             self.add_perspective_button.addItem(p)
         self.add_perspective_button.currentTextChanged.connect(self.add_perspective)
 
+        self.filter_button = DataExplorerFilterButton(self)
+
         self.add_data_row.addWidget(self.load_data_row)
         self.add_data_row.addWidget(self.add_perspective_button)
-
-        self.filter_label = QLabel("Filters")
-
-        self.filter_row = QHBoxLayout()
-        filter_names = ["Data", "Perspective", "Theory", "Plot"]
-        self.filter_buttons: dict[str, QPushButton] = {name: QPushButton(name, self) for name in filter_names}
-        for widget in self.filter_buttons.values():
-            widget.setCheckable(True)
-            self.filter_row.addWidget(widget)
+        self.add_data_row.addWidget(self.filter_button)
 
         # TODO: I suspect this may end up being a separate widget. For now, just
         # use an empty tree view.
@@ -96,6 +90,7 @@ class NewDataExplorer(QWidget):
         self.tree_view.model().rowsInserted.connect(self.updateDropHint)
         self.tree_view.model().rowsRemoved.connect(self.updateDropHint)
         self.tree_view.model().modelReset.connect(self.updateDropHint)
+        self.filter_button.filters_changed.connect(self.tree_view.setShownTypes)
 
         # TODO: Is there a better name for this?
         self.final_row = QHBoxLayout()
@@ -124,8 +119,6 @@ class NewDataExplorer(QWidget):
         self.tree_view.itemSelectionChanged.connect(self.onSelectionChanged)
 
         self.layout.addLayout(self.add_data_row)
-        self.layout.addWidget(self.filter_label)
-        self.layout.addLayout(self.filter_row)
         self.layout.addWidget(self.tree_stack)
         self.layout.addLayout(self.final_row)
 
