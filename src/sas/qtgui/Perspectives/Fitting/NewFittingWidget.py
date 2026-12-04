@@ -11,6 +11,18 @@ class NewFittingWidget(QWidget, Ui_FittingWidgetUI):
         super().__init__(parent)
         self._data = data
         self.setupUi(self)
+        self.setEnablementForDataLoaded()
+
+    def setEnablementForDataLoaded(self):
+        if not self._data:
+            # No data loaded, so we don't need to set any of these fields.
+            return
+        self.label.setText(f"Data loaded from {self._data.name}")
+        self.chk2DView.setEnabled(False)
+        self.chk2DView.setEnabled(False)
+
+        # TODO: Handle batch fitting.
+        # TODO: Send data to other widgets. Although maybe init them in the constructor.
 
     # Note that `data` is immutable. If the data changes, a new widget should be
     # created. `data` *should not* be reassigned.
