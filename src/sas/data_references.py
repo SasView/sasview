@@ -1,7 +1,5 @@
-"""The holder's side of the data manager: handles to tracked objects, and the
-attributes that hold them. A handle is only released by `release()` or when its
-holder is removed, so keep handles in a `ReferenceField` or `ReferenceList`,
-which release them as soon as they are replaced or removed."""
+"""References between objects in the data manager, and the attributes that hold
+them."""
 from collections.abc import Iterable, MutableSequence
 from typing import TYPE_CHECKING, Any, overload
 
@@ -10,10 +8,10 @@ if TYPE_CHECKING:
 
 
 class DataReference[T]:
-    """A handle through which a holder borrows a tracked object (the target),
-    keeping it alive. Obtained from `NewDataManager.reference`. If the target
-    is removed, a holder that requires it (see `required`) is removed too;
-    otherwise the holder just loses this reference."""
+    """A reference through which a holder borrows another stored object (the
+    target), keeping it alive until released. Obtained from
+    `NewDataManager.reference`, and best kept in a `ReferenceField` or
+    `ReferenceList`, which release it when it is replaced or removed."""
     __slots__ = ("_manager", "_holder", "_target", "_released", "_required")
 
     # Whether the holder needs the target, unless the field holding the reference says otherwise.
@@ -29,9 +27,9 @@ class DataReference[T]:
 
     @property
     def required(self) -> bool:
-        """Whether the holder is removed along with the target, rather than just
-        losing this reference. Set by the field holding the reference; if it
-        doesn't, borrowed targets are required and owned ones optional."""
+        """Whether the holder is removed along with the target; otherwise it
+        just loses this reference. Set by the field holding the reference, and
+        by default true for borrowed targets and false for owned ones."""
         if self._required is None:
             return self._required_by_default
         return self._required
@@ -55,9 +53,8 @@ class DataReference[T]:
 
 
 class OwnedReference[T](DataReference[T]):
-    """A reference to a target that is part of its holder, rather than borrowed.
-    Obtained from `NewDataManager.register_owned`. Unlike borrowed targets,
-    owned ones are optional unless the field holding them says otherwise."""
+    """A reference to a target that is part of its holder. Obtained from
+    `NewDataManager.register_owned`."""
     __slots__ = ()
 
     _required_by_default = False
@@ -71,10 +68,8 @@ def _set_required(ref: DataReference | None, required: bool | None):
 
 class ReferenceField:
     """An attribute holding a `DataReference` or None, which releases the
-    reference it replaces when assigned to. It works as the default of a
-    dataclass field, e.g. `data: DataReference[SasData] | None =
-    ReferenceField()`, and `required` overrides whether the holder requires the
-    targets stored in it (see `DataReference.required`)."""
+    reference it replaces when assigned to. `required` sets whether the holder
+    requires its target (see `DataReference.required`)."""
 
     def __init__(self, *, required: bool | None = None):
         self._required = required
@@ -103,9 +98,8 @@ class ReferenceField:
 
 class ReferenceList[T](MutableSequence[DataReference[T]]):
     """A list of `DataReference`s that releases every reference removed or
-    replaced. `required` overrides whether the holder requires the targets
-    stored in it (see `DataReference.required`); as a dataclass field, pass it
-    with e.g. `field(default_factory=partial(ReferenceList, required=False))`."""
+    replaced. `required` sets whether the holder requires their targets (see
+    `DataReference.required`)."""
 
     def __init__(self, references: Iterable[DataReference[T]] = (), *, required: bool | None = None):
         self._required = required

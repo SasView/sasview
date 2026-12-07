@@ -57,7 +57,6 @@ class InversionLogic:
         y = pr.iq(pr.out, x)
 
         fit = SasMeasurement(
-            # Not "Fit of ...", which is the name of the fit holding this curve.
             f"Curve fitted to {self.data.name}",
             {"Q": Quantity(x, self.data.abscissae.axes[0].units), "I": Quantity(y, self.data.ordinate.units)},
             one_dim,

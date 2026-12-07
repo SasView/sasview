@@ -118,7 +118,7 @@ class DataExplorerTree(QTreeWidget):
         """Number of top level data items (the load row isn't counted)."""
         return len(self._dataItems())
 
-    # These methods listen to the data manager's hooks, keeping the tree in sync with it. Each top-level item is a
+    # These methods listen to the data manager's signals, keeping the tree in sync with it. Each top-level item is a
     # top-level item of the data manager, with the objects it references as its children.
 
     def _makeItem(self, datum: TrackedData, borrowed: bool = False) -> QTreeWidgetItem:

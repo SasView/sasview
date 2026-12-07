@@ -14,17 +14,16 @@ from sas.tracked_objects import TrackedFit, TrackedPlot
 
 logger = logging.getLogger(__name__)
 
-# The data types known to the data manager. The GUI may track further objects
-# (e.g. perspectives), which the data manager treats as opaque.
+# The data types the data manager knows about. It also stores other objects,
+# such as perspectives, without looking into them.
 TrackedData = SasData | SasMeasurement | Trend | TrackedFit | TrackedPlot | PlotModifier
 
 T = TypeVar('T')
 
 
 def _send(signal: Signal, sender: object, **kwargs: object):
-    """Like `signal.send`, but an exception raised by a receiver is logged
-    rather than propagated, so it neither stops the remaining receivers nor
-    interrupts the data manager halfway through an update."""
+    """Like `signal.send`, but exceptions raised by receivers are logged, so a
+    failing receiver interrupts neither the other receivers nor the update."""
     for receiver in signal.receivers_for(sender):
         try:
             receiver(sender, **kwargs)
@@ -33,9 +32,9 @@ def _send(signal: Signal, sender: object, **kwargs: object):
 
 
 class _Node:
-    """Internal wrapper around a tracked object, recording the references from
-    and to it. Only modified through `NewDataManager._link` and `_unlink`, which
-    keep both sides consistent."""
+    """A stored object, with the references from and to it. Only modified
+    through `NewDataManager._link` and `_unlink`, which keep both sides
+    consistent."""
     __slots__ = ("data", "references", "dependents")
 
     def __init__(self, data: object):
@@ -53,26 +52,23 @@ class NewDataManager:
     held weakly, so connect bound methods or functions, not lambdas."""
 
     def __init__(self):
-        # The root's references are the top-level items of the explorer.
+        # The root references each top-level item.
         self._root = _Node(None)
-        # Keyed by id, since tracked objects aren't necessarily hashable. The
-        # nodes keep the objects alive, so ids can't be reused while tracked.
+        # Keyed by id, since stored objects aren't necessarily hashable. The
+        # nodes keep the objects alive, so ids can't be reused while stored.
         self._nodes: dict[int, _Node] = {}
         # The only thread allowed to modify the data manager.
         self._thread_id = threading.get_ident()
 
-        # Per instance rather than blinker's global named signals, so separate
-        # data managers (e.g. in tests) don't share receivers.
-        # (datum): datum was added to the top level of the explorer.
+        # (datum): datum was added to the top level.
         self.data_added = Signal()
-        # (datum): datum is no longer tracked, so anything showing it should be
-        # closed. Sent after the references datum held are released.
+        # (datum): datum was removed, after the references it held were released.
         self.data_removed = Signal()
         # (holder, target=target): holder now references target.
         self.reference_added = Signal()
         # (holder, target=target): holder no longer references target.
         self.reference_removed = Signal()
-        # (datum): datum changed, so anything showing it should be updated.
+        # (datum): datum changed.
         self.data_changed = Signal()
 
     # Internals
@@ -137,8 +133,7 @@ class NewDataManager:
     # Modification
 
     def add_data(self, data: object):
-        """Add data to the top level of the explorer, tracking it if it isn't
-        already."""
+        """Store data at the top level."""
         self._assert_owning_thread()
         node = self._nodes.get(id(data))
         if node is None:
@@ -150,10 +145,8 @@ class NewDataManager:
 
     def remove_data(self, *data: object):
         """Remove data, along with every holder that requires something removed
-        (see `removal_of`). Holders that don't require it stay, and only lose
-        their references to it, after which they are sent `data_changed`.
-        Whatever only the removed objects used is removed as well. Nothing is
-        left referencing removed data."""
+        (see `removal_of`) and whatever only removed objects used. Other holders
+        lose their references to it, and are sent `data_changed`."""
         self._assert_owning_thread()
         removed = self._removal([self._node(datum) for datum in data])
         removed_ids = {id(node) for node in removed}
@@ -221,20 +214,14 @@ class NewDataManager:
         return ordered
 
     def reference[U](self, holder: object, target: U) -> DataReference[U]:
-        """A new reference through which holder borrows target. Both must
-        already be tracked.
-
-        reference_added is sent before holder has stored the reference, so
-        call `notify_changed(holder)` once holder is filled in, for anything
-        showing it to catch up (e.g. its name in the explorer)."""
+        """A new reference through which holder borrows target, both already
+        stored. Call `notify_changed(holder)` once holder has stored it."""
         return self._reference(holder, target, DataReference)
 
     def register_owned[U](self, holder: object, target: U) -> OwnedReference[U]:
-        """Register target, a new object, as part of holder, and return the
-        reference through which holder owns it. Unlike `add_data`, target isn't
-        added to the top level of the explorer, so it is removed along with
-        its last holder. holder must already be tracked, and target must not
-        be. To use an object that is already tracked, use `reference`."""
+        """Store target, a new object, as part of holder, and return the
+        reference through which holder owns it. target is removed along with its
+        last holder. Use `reference` for objects that are already stored."""
         self._assert_owning_thread()
         if self.is_tracked(target):
             raise ValueError(f"{target!r} is already tracked by the data manager.")
@@ -254,19 +241,18 @@ class NewDataManager:
         return ref
 
     def notify_changed(self, data: object):
-        """Tell everything displaying data that it should be updated."""
+        """Send `data_changed` for data."""
         self._assert_owning_thread()
         _send(self.data_changed, data)
 
     def register_trend(self, trend: Trend):
-        # Trends come from sasdata, so they can't hold references themselves.
-        # Their references are only kept here, and released when the trend is
-        # removed.
+        """Store trend at the top level, borrowing its data. Trends can't hold
+        references themselves, so only the data manager keeps them."""
         self.add_data(trend)
         for datum in trend.data:
             self.reference(trend, datum)
 
-    # Queries. These treat untracked objects as having no references.
+    # Queries. These treat objects that aren't stored as having no references.
 
     def is_tracked(self, data: object) -> bool:
         return id(data) in self._nodes
@@ -279,8 +265,7 @@ class NewDataManager:
         return [ref._target.data for ref in node.references if isinstance(ref._target.data, of_type)]
 
     def owns(self, holder: object, target: object) -> bool:
-        """Whether target is part of holder (see `OwnedReference`), rather than
-        borrowed from elsewhere or not used by holder at all."""
+        """Whether target is part of holder (see `OwnedReference`)."""
         node = self._nodes.get(id(holder))
         if node is None:
             return False
@@ -296,8 +281,7 @@ class NewDataManager:
 
     def all_dependents_of(self, target: object, of_type: type[T] = object) -> list[T]:
         """The objects of type of_type which use target, directly or through
-        other objects. Each object comes before the objects it uses. Not all of
-        them are necessarily removed along with target; see `removal_of`."""
+        other objects. Each object comes before the objects it uses."""
         node = self._nodes.get(id(target))
         if node is None:
             return []
@@ -319,11 +303,11 @@ class NewDataManager:
 
     @property
     def all_data(self) -> list[object]:
-        """The top-level items of the explorer."""
+        """The top-level items."""
         return [ref._target.data for ref in self._root.references]
 
     def data_of_type(self, data_type: type[T]) -> list[T]:
-        """The top-level items of the explorer of type data_type."""
+        """The top-level items of type data_type."""
         return [ref._target.data for ref in self._root.references if isinstance(ref._target.data, data_type)]
 
     @property

@@ -15,14 +15,13 @@ class FitModelParameters(ABC):
 
 
 # eq=False keeps identity based equality and hashing: two fits with the same
-# values are still different items in the explorer.
+# values are still different objects.
 @dataclass(eq=False)
 class TrackedFit:
     """The result of fitting a model to data (or a theory, without data). Fill
-    in its curve with `register_owned` once the fit is tracked."""
+    in its curve with `register_owned` once the fit is stored."""
     model_parameters: FitModelParameters
-    # The fitted curve, part of this fit. Unlike most owned targets it is
-    # required: a fit without its curve is meaningless.
+    # The fitted curve, which the fit can't do without.
     curve: OwnedReference[SasMeasurement] | None = ReferenceField(required=True)
     data: DataReference[SasData] | None = ReferenceField()
 
@@ -38,12 +37,9 @@ class TrackedFit:
 
 @dataclass(eq=False)
 class TrackedPlot:
-    """Description of a plot: what is plotted and how. The window showing it is
-    created by the GUI; call `DataManager.notify_changed` on this object to
-    have it (re)drawn."""
+    """Description of a plot: what is plotted and how."""
     data: DataReference[SasMeasurement] | None = ReferenceField()
     fit: DataReference[TrackedFit] | None = ReferenceField()
-    # Removing a modifier just stops applying it.
     modifiers: ReferenceList[PlotModifier] = field(default_factory=partial(ReferenceList, required=False))
 
     @property
