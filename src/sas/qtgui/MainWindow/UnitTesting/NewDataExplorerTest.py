@@ -1,0 +1,275 @@
+"""Tests for the refactored data explorer and the perspective base class, as driven by the data manager."""
+import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QTreeWidgetItem, QTreeWidgetItemIterator
+
+from sas.data_explorer_filter_button import FILTER_TYPES
+from sas.data_manager import NewDataManager
+from sas.refactored import Perspective, number_perspective
+from sas.refactored_data_explorer import NewDataExplorer
+from sas.tracked_objects import TrackedPlot
+
+
+class Sample:
+    """Stand-in for loaded data."""
+
+    def __init__(self, name: str):
+        self.name = name
+        self.formatName = name
+
+    def __repr__(self):
+        return f"Sample({self.name!r})"
+
+
+class SamplePerspective(Perspective):
+    """A perspective accepting Samples, recording the ones it receives."""
+
+    title = "Sample Perspective"
+    name = "Sample"
+
+    def __init__(self, manager: NewDataManager, multiple: bool = True, rejection_reason: str | None = None):
+        super().__init__(manager, None)
+        self._multiple = multiple
+        self._rejection_reason = rejection_reason
+        self.received: list[Sample] = []
+
+    @property
+    def accepted_data(self):
+        return [(Sample, self.received.append)]
+
+    @property
+    def supports_multiple_data(self) -> bool:
+        return self._multiple
+
+    def rejection_reason(self, datum) -> str | None:
+        return self._rejection_reason
+
+    def setData(self, data_item, is_batch=False):
+        pass
+
+    def removeData(self, data):
+        pass
+
+
+@pytest.fixture
+def manager():
+    return NewDataManager()
+
+
+def load(manager: NewDataManager, *names: str) -> list[Sample]:
+    samples = [Sample(name) for name in names]
+    for sample in samples:
+        manager.add_data(sample)
+    return samples
+
+
+def open_perspective(manager: NewDataManager, **kwargs) -> SamplePerspective:
+    perspective = SamplePerspective(manager, **kwargs)
+    number_perspective(perspective, manager.data_of_type(Perspective))
+    manager.add_data(perspective)
+    return perspective
+
+
+def add_plot(manager: NewDataManager, perspective: Perspective, sample: Sample) -> TrackedPlot:
+    plot = TrackedPlot()
+    perspective.addPlot(plot)
+    plot.data = manager.reference(plot, sample)
+    return plot
+
+
+class PerspectiveTest:
+    def testAcceptDataHandlesEachDatumOnce(self, qapp, manager):
+        first, second = load(manager, "first", "second")
+        perspective = open_perspective(manager)
+        perspective.acceptData([first, second, first])
+        assert perspective.associatedData == [first, second]
+        assert perspective.received == [first, second]
+
+    @pytest.mark.parametrize("multiple, already_sent, to_send", [
+        (False, [], ["first", "second"]),   # two datasets for a single-data perspective
+        (False, ["first"], ["second"]),     # a second dataset for a single-data perspective
+        (True, ["first"], ["second", "first"]),  # already sent
+        (True, [], ["first", "plot"]),      # a type it doesn't accept
+    ])
+    def testRejectedSendSendsNothing(self, qapp, manager, multiple, already_sent, to_send):
+        first, second = load(manager, "first", "second")
+        perspective = open_perspective(manager, multiple=multiple)
+        perspective.acceptData([first] if already_sent else [])
+        data = {"first": first, "second": second, "plot": add_plot(manager, open_perspective(manager), first)}
+        to_send = [data[name] for name in to_send]
+
+        assert not perspective.canAccept(to_send)
+        with pytest.raises(ValueError):
+            perspective.acceptData(to_send)
+        assert perspective.associatedData == ([first] if already_sent else [])
+        assert perspective.received == perspective.associatedData
+
+    def testNothingToSendCannotBeAccepted(self, qapp, manager):
+        assert not open_perspective(manager).canAccept([])
+
+    def testRejectionReasonOnlyCheckedOnSend(self, qapp, manager):
+        (sample,) = load(manager, "sample")
+        perspective = open_perspective(manager, rejection_reason="missing axes")
+        # Send stays enabled, so the user can be told why it fails.
+        assert perspective.canAccept(sample)
+        with pytest.raises(ValueError, match="missing axes"):
+            perspective.acceptData(sample)
+        assert perspective.associatedData == []
+
+    def testClosingDestroysPlotsAndDataOnlyItUses(self, qapp, manager):
+        loaded, sent_then_removed = load(manager, "loaded", "sent then removed")
+        perspective = open_perspective(manager)
+        perspective.acceptData([loaded, sent_then_removed])
+        manager.remove_data(sent_then_removed)
+        plot = add_plot(manager, perspective, loaded)
+
+        perspective.done(0)
+        assert not manager.is_tracked(perspective)
+        assert not manager.is_tracked(plot)
+        assert not manager.is_tracked(sent_then_removed)
+        assert manager.all_data == [loaded]
+
+    def testClearPlotsDestroysThem(self, qapp, manager):
+        (sample,) = load(manager, "sample")
+        perspective = open_perspective(manager)
+        plot = add_plot(manager, perspective, sample)
+        perspective.clearPlots()
+        assert perspective.associatedPlots == []
+        assert not manager.is_tracked(plot)
+        assert manager.is_tracked(sample)
+
+
+@pytest.fixture
+def explorer(qtbot, manager):
+    explorer = NewDataExplorer(manager, None)
+    qtbot.addWidget(explorer)
+    return explorer
+
+
+def items_showing(explorer: NewDataExplorer, datum) -> list[QTreeWidgetItem]:
+    items = []
+    iterator = QTreeWidgetItemIterator(explorer.tree_view)
+    while (item := iterator.value()) is not None:
+        if item.data(0, Qt.ItemDataRole.UserRole) is datum:
+            items.append(item)
+        iterator += 1
+    return items
+
+
+def children_of(item: QTreeWidgetItem) -> list:
+    return [item.child(i).data(0, Qt.ItemDataRole.UserRole) for i in range(item.childCount())]
+
+
+def select(explorer: NewDataExplorer, *data):
+    tree = explorer.tree_view
+    tree.clearSelection()
+    for datum in data:
+        top_level = [item for item in items_showing(explorer, datum) if item.parent() is None]
+        top_level[0].setSelected(True)
+
+
+class ExplorerTreeTest:
+    def testNewDataGoesAboveLoadRow(self, explorer, manager):
+        first, second = load(manager, "first", "second")
+        tree = explorer.tree_view
+        shown = [tree.topLevelItem(i).data(0, Qt.ItemDataRole.UserRole) for i in range(tree.topLevelItemCount())]
+        assert shown == [first, second, None]
+        assert tree.dataItemCount() == 2
+
+    def testReferencesShownUnderEveryOccurrenceOfHolder(self, explorer, manager):
+        outer, holder, sample = load(manager, "outer", "holder", "sample")
+        manager.reference(outer, holder)
+        ref = manager.reference(holder, sample)
+        holder_items = items_showing(explorer, holder)
+        assert len(holder_items) == 2
+        assert all(children_of(item) == [sample] for item in holder_items)
+
+        ref.release()
+        assert all(children_of(item) == [] for item in holder_items)
+
+    def testNewItemShowsWhatItAlreadyReferences(self, explorer, manager):
+        outer, sample = load(manager, "outer", "sample")
+        owned = Sample("owned")
+        manager.reference_new(sample, owned)
+        manager.reference(outer, sample)
+        (nested,) = [item for item in items_showing(explorer, sample) if item.parent() is not None]
+        assert children_of(nested) == [owned]
+
+    def testNameFollowsReferencesOnceFilledIn(self, explorer, manager):
+        (sample,) = load(manager, "sample")
+        plot = TrackedPlot()
+        manager.add_data(plot)
+        plot.data = manager.reference(plot, sample)
+        manager.notify_changed(plot)
+        (item,) = items_showing(explorer, plot)
+        assert item.text(0) == "Plot of sample"
+
+    def testRemovedDataStaysUnderItsUser(self, explorer, manager):
+        (sample,) = load(manager, "sample")
+        perspective = open_perspective(manager)
+        perspective.acceptData(sample)
+        manager.remove_data(sample)
+        (item,) = items_showing(explorer, sample)
+        assert item.parent().data(0, Qt.ItemDataRole.UserRole) is perspective
+
+    def testFilterHidesNewChildrenOfHiddenTypes(self, explorer, manager):
+        (sample,) = load(manager, "sample")
+        perspective = open_perspective(manager)
+        explorer.tree_view.setShownTypes({"Perspective"})
+        perspective.acceptData(sample)
+        assert all(item.isHidden() for item in items_showing(explorer, sample))
+
+        explorer.tree_view.setShownTypes(set(FILTER_TYPES))
+        assert not any(item.isHidden() for item in items_showing(explorer, sample))
+
+
+class ExplorerSendTest:
+    def testSendGoesToMostRecentPerspective(self, explorer, manager):
+        (sample,) = load(manager, "sample")
+        older = open_perspective(manager)
+        newer = open_perspective(manager)
+        select(explorer, sample)
+        assert explorer.targetPerspective is newer
+        explorer.onSend()
+        assert newer.associatedData == [sample]
+        assert older.associatedData == []
+
+    def testSelectingPerspectiveMakesItTarget(self, explorer, manager):
+        older = open_perspective(manager)
+        open_perspective(manager)
+        select(explorer, older)
+        assert explorer.targetPerspective is older
+
+    def testClosingTargetFallsBackToPreviousPerspective(self, explorer, manager):
+        older = open_perspective(manager)
+        newer = open_perspective(manager)
+        newer.done(0)
+        assert explorer.targetPerspective is older
+        older.done(0)
+        assert explorer.targetPerspective is None
+        assert not explorer.send_button.isEnabled()
+
+    def testSendEnabledOnlyWhenTargetAcceptsSelection(self, explorer, manager):
+        first, second = load(manager, "first", "second")
+        open_perspective(manager, multiple=False)
+        select(explorer, first, second)
+        assert not explorer.send_button.isEnabled()
+        select(explorer, first)
+        assert explorer.send_button.isEnabled()
+
+        explorer.onSend()
+        select(explorer, second)
+        assert not explorer.send_button.isEnabled()
+
+    def testUnacceptedDataIsDimmed(self, explorer, manager):
+        first, second = load(manager, "first", "second")
+        perspective = open_perspective(manager, multiple=False)
+        perspective.acceptData(first)
+
+        def dimmed(datum) -> bool:
+            (item,) = [item for item in items_showing(explorer, datum) if item.parent() is None]
+            return item.data(0, Qt.ItemDataRole.ForegroundRole) is not None
+
+        assert dimmed(first) and dimmed(second)
+        perspective.done(0)
+        assert not dimmed(first) and not dimmed(second)
