@@ -151,6 +151,18 @@ class PerspectiveTest:
         assert perspective.associatedData == [sample]
         assert manager.all_data == [sample, perspective]
 
+    def testRemovingModifierKeepsPlot(self, qapp, manager):
+        (sample,) = load(manager, "sample")
+        perspective = open_perspective(manager)
+        plot = add_plot(manager, perspective, sample)
+        modifier = Sample("modifier")
+        manager.add_data(modifier)
+        plot.modifiers.append(manager.reference(plot, modifier))
+
+        manager.remove_data(modifier)
+        assert plot.modifiers.targets == []
+        assert perspective.associatedPlots == [plot]
+
     def testClearPlotsDestroysThem(self, qapp, manager):
         (sample,) = load(manager, "sample")
         perspective = open_perspective(manager)

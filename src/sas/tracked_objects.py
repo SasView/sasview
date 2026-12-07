@@ -10,6 +10,7 @@ the GUI, which listens to the data manager's hooks.
 """
 from abc import ABC
 from dataclasses import dataclass, field
+from functools import partial
 
 from sasdata.data import SasData, SasMeasurement
 
@@ -48,7 +49,8 @@ class TrackedPlot:
     have it (re)drawn."""
     data: DataReference[SasMeasurement] | None = ReferenceField()
     fit: DataReference[TrackedFit] | None = ReferenceField()
-    modifiers: ReferenceList[PlotModifier] = field(default_factory=ReferenceList)
+    # Removing a modifier just stops applying it.
+    modifiers: ReferenceList[PlotModifier] = field(default_factory=partial(ReferenceList, required=False))
 
     @property
     def formatName(self) -> str:
