@@ -121,13 +121,22 @@ class DataExplorerTree(QTreeWidget):
     # These methods listen to the data manager's hooks, keeping the tree in sync with it. Each top-level item is a
     # top-level item of the data manager, with the objects it references as its children.
 
-    def _makeItem(self, datum: TrackedData) -> QTreeWidgetItem:
-        """An item for datum, with items for everything it references below it."""
+    def _makeItem(self, datum: TrackedData, borrowed: bool = False) -> QTreeWidgetItem:
+        """An item for datum, with items for everything it references below it.
+        borrowed marks it as used by the item above, rather than part of it."""
         item = QTreeWidgetItem([tracked_data_name(datum)])
         item.setData(0, Qt.ItemDataRole.UserRole, datum)
+        if borrowed:
+            font = item.font(0)
+            font.setItalic(True)
+            item.setFont(0, font)
+            item.setToolTip(0, "Used by the item above, but not part of it")
         for target in self._data_manager.references_of(datum):
-            item.addChild(self._makeItem(target))
+            item.addChild(self._makeChild(datum, target))
         return item
+
+    def _makeChild(self, holder: TrackedData, target: TrackedData) -> QTreeWidgetItem:
+        return self._makeItem(target, borrowed=not self._data_manager.owns(holder, target))
 
     def _allDataItems(self, root: QTreeWidgetItem | None = None) -> Iterator[QTreeWidgetItem]:
         """All the data items under root (the whole tree by default), at any depth."""
@@ -152,7 +161,7 @@ class DataExplorerTree(QTreeWidget):
 
     def addReference(self, holder: TrackedData, target: TrackedData):
         for item in self._itemsOf(holder):
-            child = self._makeItem(target)
+            child = self._makeChild(holder, target)
             item.addChild(child)
             self._apply_filter(child, recursive=True)
         # The new reference may have changed some names, so update those.

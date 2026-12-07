@@ -217,6 +217,23 @@ class ExplorerTreeTest:
         (nested,) = [item for item in items_showing(explorer, sample) if item.parent() is not None]
         assert children_of(nested) == [owned]
 
+    def testOnlyBorrowedChildrenAreMarked(self, explorer, manager):
+        holder, sample = load(manager, "holder", "sample")
+        manager.reference(holder, sample)
+        owned = Sample("owned")
+        manager.reference_new(holder, owned)
+        # Including when the holder's item is made after the references.
+        outer = Sample("outer")
+        manager.add_data(outer)
+        manager.reference(outer, holder)
+
+        for holder_item in items_showing(explorer, holder):
+            borrowed, part = holder_item.child(0), holder_item.child(1)
+            assert borrowed.font(0).italic() and borrowed.toolTip(0)
+            assert not part.font(0).italic() and not part.toolTip(0)
+        (top_level,) = [item for item in items_showing(explorer, sample) if item.parent() is None]
+        assert not top_level.font(0).italic()
+
     def testNameFollowsReferencesOnceFilledIn(self, explorer, manager):
         (sample,) = load(manager, "sample")
         plot = TrackedPlot()
