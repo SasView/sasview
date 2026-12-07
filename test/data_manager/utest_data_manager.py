@@ -3,6 +3,7 @@ import subprocess
 import sys
 import threading
 from dataclasses import dataclass, field
+from functools import partial
 
 import pytest
 
@@ -376,6 +377,62 @@ class ReferenceListTest:
         holder.items.extend([ref, ref])
         del holder.items[0]
         assert not ref.released
+
+
+@dataclass(eq=False)
+class OptionalHolder:
+    """A holder whose fields override whether their targets are required."""
+    data: DataReference[Item] | None = ReferenceField(required=False)
+    items: ReferenceList[Item] = field(default_factory=partial(ReferenceList, required=False))
+    owned: DataReference[Item] | None = ReferenceField(required=True)
+
+
+class OwnershipTest:
+    def testBorrowedTargetsAreRequired(self, manager):
+        holder, datum = tracked(manager, "holder", "datum")
+        ref = manager.reference(holder, datum)
+        assert not ref.owned and ref.required
+        assert not manager.owns(holder, datum)
+
+    def testOwnedTargetsAreOptional(self, manager):
+        (holder,) = tracked(manager, "holder")
+        owned = Item("owned")
+        ref = manager.reference_new(holder, owned)
+        assert ref.owned and not ref.required
+        assert manager.owns(holder, owned)
+
+    def testOwnsOnlyConcernsThatHolder(self, manager):
+        first, second = tracked(manager, "first", "second")
+        owned = Item("owned")
+        manager.reference_new(first, owned)
+        manager.reference(second, owned)
+        assert manager.owns(first, owned)
+        assert not manager.owns(second, owned)
+        assert not manager.owns(Item(), owned)
+
+    def testFieldsOverrideRequired(self, manager):
+        holder = OptionalHolder()
+        manager.add_data(holder)
+        first, second, third = tracked(manager, "first", "second", "third")
+        holder.data = manager.reference(holder, first)
+        holder.items.append(manager.reference(holder, second))
+        holder.items[0:1] = [manager.reference(holder, third)]
+        holder.owned = manager.reference_new(holder, Item("owned"))
+        assert not holder.data.required
+        assert not holder.items[0].required
+        assert holder.owned.required and holder.owned.owned
+
+    def testListAppliesRequiredToInitialReferences(self, manager, holder):
+        (datum,) = tracked(manager, "datum")
+        refs = ReferenceList([manager.reference(holder, datum)], required=False)
+        assert not refs[0].required
+
+    def testFieldsWithoutSettingKeepDefault(self, manager, holder):
+        (datum,) = tracked(manager, "datum")
+        holder.data = manager.reference(holder, datum)
+        holder.items.append(manager.reference_new(holder, Item("owned")))
+        assert holder.data.required
+        assert not holder.items[0].required
 
 
 def testDataManagerDoesNotImportQt():

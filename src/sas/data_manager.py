@@ -125,8 +125,8 @@ class NewDataManager:
             raise ValueError(f"{data!r} is not tracked by the data manager.")
         return node
 
-    def _link(self, holder: _Node, target: _Node) -> DataReference:
-        ref = DataReference(self, holder, target)
+    def _link(self, holder: _Node, target: _Node, owned: bool = False) -> DataReference:
+        ref = DataReference(self, holder, target, owned)
         holder.references.append(ref)
         target.dependents.append(ref)
         return ref
@@ -204,33 +204,36 @@ class NewDataManager:
                 self._destroy_if_unused(node)
 
     def reference[U](self, holder: object, target: U) -> DataReference[U]:
-        """A new reference through which holder uses target. Both must already
-        be tracked.
+        """A new reference through which holder borrows target. Both must
+        already be tracked.
 
         reference_added is sent before holder has stored the reference, so
         call `notify_changed(holder)` once holder is filled in, for anything
         showing it to catch up (e.g. its name in the explorer)."""
+        return self._reference(holder, target, owned=False)
+
+    def reference_new[U](self, holder: object, target: U) -> DataReference[U]:
+        """Start tracking target as part of holder, and return the reference
+        through which holder owns it. Unlike `add_data`, target isn't added to
+        the top level of the explorer, so it is destroyed along with its last
+        holder. holder must already be tracked, and target must not be."""
+        self._assert_owning_thread()
+        if self.is_tracked(target):
+            raise ValueError(f"{target!r} is already tracked by the data manager.")
+        self._node(holder)
+        self._nodes[id(target)] = _Node(target)
+        return self._reference(holder, target, owned=True)
+
+    def _reference[U](self, holder: object, target: U, owned: bool) -> DataReference[U]:
         self._assert_owning_thread()
         holder_node = self._node(holder)
         target_node = self._node(target)
         # A cycle would keep its members alive forever.
         if self._reaches(target_node, holder_node):
             raise ValueError(f"{target!r} already depends on {holder!r}.")
-        ref = self._link(holder_node, target_node)
+        ref = self._link(holder_node, target_node, owned)
         _send(self.reference_added, holder, target=target)
         return ref
-
-    def reference_new[U](self, holder: object, target: U) -> DataReference[U]:
-        """Start tracking target, and return a new reference through which
-        holder uses it. Unlike `add_data`, target isn't added to the top level
-        of the explorer, so it is destroyed along with its last holder. holder
-        must already be tracked, and target must not be."""
-        self._assert_owning_thread()
-        if self.is_tracked(target):
-            raise ValueError(f"{target!r} is already tracked by the data manager.")
-        self._node(holder)
-        self._nodes[id(target)] = _Node(target)
-        return self.reference(holder, target)
 
     def notify_changed(self, data: object):
         """Tell everything displaying data that it should be updated."""
@@ -256,6 +259,14 @@ class NewDataManager:
         if node is None:
             return []
         return [ref._target.data for ref in node.references if isinstance(ref._target.data, of_type)]
+
+    def owns(self, holder: object, target: object) -> bool:
+        """Whether target is part of holder (see `DataReference.owned`), rather
+        than borrowed from elsewhere or not used by holder at all."""
+        node = self._nodes.get(id(holder))
+        if node is None:
+            return False
+        return any(ref.owned and ref._target.data is target for ref in node.references)
 
     def dependents_of(self, target: object, of_type: type[T] = object) -> list[T]:
         """The objects of type of_type which reference target."""
