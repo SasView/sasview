@@ -8,13 +8,19 @@ obtained from `NewDataManager.reference` and kept in one of the holder's
 release it when it is replaced or removed. The data explorer itself holds a
 reference to every top-level item. An object stays tracked as long as anything
 references it. Once nothing does, it is destroyed, releasing its own references
-in turn. Removing an object with `remove_data` also removes everything that
-uses it, so nothing ever references removed data. Callers only deal with their own objects and references, never with
+in turn. Callers only deal with their own objects and references, never with
 how the data manager stores them.
 
 Objects that belong to another tracked object rather than to the explorer, such
 as a perspective's result plots, are tracked with `NewDataManager.reference_new`
-instead of `add_data`, so they die with their holder.
+instead of `add_data`, so they die with their holder. The holder owns them,
+whereas targets referenced with `NewDataManager.reference` are borrowed.
+
+Removing an object with `remove_data` asks each holder using it whether it can
+do without it. Those that can just lose their references to it; the rest are
+removed too, asking their own holders in turn. So nothing ever references
+removed data. By default, a holder can do without what it owns but not without
+what it borrows (see `sas.data_references`).
 
 Values owned by a single object, which are never shared or shown in the
 explorer, are kept as plain fields rather than references.
@@ -37,7 +43,7 @@ from blinker import Signal
 from sasdata.data import SasData, SasMeasurement
 from sasdata.trend import Trend
 
-from sas.data_references import DataReference
+from sas.data_references import DataReference, RemovalAware
 from sas.refactored_plotting.PlotModifiers import PlotModifier
 from sas.tracked_objects import TrackedFit, TrackedPlot
 
@@ -185,16 +191,33 @@ class NewDataManager:
         self._link(self._root, node)
         _send(self.data_added, data)
 
-    def remove_data(self, data: object):
-        """Remove data, along with everything that uses it (see
-        `all_dependents_of`), so nothing is left referencing removed data.
-        Whatever only the removed objects referenced is destroyed as well."""
+    def remove_data(self, *data: object):
+        """Remove data, along with every holder that can't do without something
+        removed (see `removal_of`). Holders that can do without it stay, and
+        only lose their references to it, after which they are sent
+        `data_changed`. Whatever only the removed objects used is destroyed as
+        well. Nothing is left referencing removed data.
+
+        Removing several objects in one call lets holders judge losing them all
+        at once, e.g. a plot can lose one of its datasets but not both."""
         self._assert_owning_thread()
-        self._node(data)
+        removed = self._removal([self._node(datum) for datum in data])
+        removed_ids = {id(node) for node in removed}
+
+        # Holders that stay just lose their references to what is removed.
+        survivors: list[_Node] = []
+        for node in removed:
+            for ref in list(node.dependents):
+                holder = ref._holder
+                if holder is self._root or id(holder) in removed_ids:
+                    continue
+                if not any(holder is survivor for survivor in survivors):
+                    survivors.append(holder)
+                self._release(ref)
+
         # Users come first, so each object is unused by the time it is removed.
-        for obj in [*self.all_dependents_of(data), data]:
-            node = self._nodes.get(id(obj))
-            if node is None:
+        for node in removed:
+            if self._nodes.get(id(node.data)) is not node:
                 # Already destroyed, along with something removed before it.
                 continue
             root_reference = self._root_reference(node)
@@ -202,6 +225,63 @@ class NewDataManager:
                 self._release(root_reference)
             else:
                 self._destroy_if_unused(node)
+
+        for survivor in survivors:
+            self.notify_changed(survivor.data)
+
+    def removal_of(self, *data: object) -> list[object]:
+        """What `remove_data(*data)` would remove: data, and every holder that
+        can't do without something removed, users before the objects they use.
+        A holder can do without targets if none of them is required (see
+        `DataReference.required`), unless it decides for itself (see
+        `RemovalAware`). Holders are asked, but nothing is changed."""
+        return [node.data for node in self._removal([self._node(datum) for datum in data])]
+
+    def _survives(self, holder: _Node, lost: list[DataReference]) -> bool:
+        if isinstance(holder.data, RemovalAware):
+            return holder.data.survives_losing(lost)
+        return not any(ref.required for ref in lost)
+
+    def _removal(self, nodes: list[_Node]) -> list[_Node]:
+        """The nodes removing nodes takes with it (see `removal_of`), users first."""
+        removed: dict[int, _Node] = {}
+        to_ask: list[_Node] = []
+
+        def remove(node: _Node):
+            if id(node) not in removed:
+                removed[id(node)] = node
+                to_ask.extend(ref._holder for ref in node.dependents if ref._holder is not self._root)
+
+        for node in nodes:
+            remove(node)
+        # A holder is asked again whenever it loses something more. Since
+        # losing more never saves a holder, this ends with the same result
+        # whatever order the holders are asked in.
+        while to_ask:
+            holder = to_ask.pop(0)
+            if id(holder) in removed:
+                continue
+            lost = [ref for ref in holder.references if id(ref._target) in removed]
+            if not self._survives(holder, lost):
+                remove(holder)
+
+        ordered: list[_Node] = []
+        visited: set[int] = set()
+
+        def visit(node: _Node):
+            if id(node) in visited:
+                return
+            visited.add(id(node))
+            # References can't form cycles, so this ends, and puts every
+            # removed holder of a node before the node itself.
+            for ref in node.dependents:
+                if id(ref._holder) in removed:
+                    visit(ref._holder)
+            ordered.append(node)
+
+        for node in removed.values():
+            visit(node)
+        return ordered
 
     def reference[U](self, holder: object, target: U) -> DataReference[U]:
         """A new reference through which holder borrows target. Both must
@@ -278,8 +358,8 @@ class NewDataManager:
 
     def all_dependents_of(self, target: object, of_type: type[T] = object) -> list[T]:
         """The objects of type of_type which use target, directly or through
-        other objects: what `remove_data(target)` removes along with it. Each
-        object comes before the objects it uses."""
+        other objects. Each object comes before the objects it uses. Not all of
+        them are necessarily removed along with target; see `removal_of`."""
         node = self._nodes.get(id(target))
         if node is None:
             return []

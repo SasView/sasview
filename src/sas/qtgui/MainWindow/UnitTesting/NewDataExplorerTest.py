@@ -138,6 +138,19 @@ class PerspectiveTest:
         assert not manager.is_tracked(plot)
         assert manager.all_data == []
 
+    def testRemovingItsPlotKeepsIt(self, qapp, manager):
+        (sample,) = load(manager, "sample")
+        perspective = open_perspective(manager)
+        perspective.acceptData(sample)
+        plot = add_plot(manager, perspective, sample)
+
+        assert manager.removal_of(plot) == [plot]
+        manager.remove_data(plot)
+        assert not manager.is_tracked(plot)
+        assert perspective.associatedPlots == []
+        assert perspective.associatedData == [sample]
+        assert manager.all_data == [sample, perspective]
+
     def testClearPlotsDestroysThem(self, qapp, manager):
         (sample,) = load(manager, "sample")
         perspective = open_perspective(manager)

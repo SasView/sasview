@@ -202,30 +202,26 @@ class NewDataExplorer(QWidget):
 
     @Slot()
     def onRemove(self):
-        """Remove the selected items. Everything using them is removed too, after
-        the user confirms it, so nothing is left using removed data."""
+        """Remove the selected items. Whatever can't do without them is removed
+        too, after the user confirms it, so nothing is left using removed data."""
         selected: list[TrackedData] = []
         for datum in self.tree_view.currentTrackedData:
             if not any(datum is seen for seen in selected):
                 selected.append(datum)
-        affected: list[TrackedData] = []
-        for datum in selected:
-            for user in self._data_manager.all_dependents_of(datum):
-                if not any(user is seen for seen in selected + affected):
-                    affected.append(user)
+        if not selected:
+            return
+        affected = [datum for datum in self._data_manager.removal_of(*selected)
+                    if not any(datum is seen for seen in selected)]
         if affected and not self.confirmRemoval(affected):
             return
-        for datum in selected:
-            # It may already be gone, if it used something removed before it.
-            if self._data_manager.is_tracked(datum):
-                self._data_manager.remove_data(datum)
+        self._data_manager.remove_data(*selected)
 
     def confirmRemoval(self, affected: list[TrackedData]) -> bool:
         """Ask whether to go ahead, given that the affected items will be removed
         along with the selection."""
         names = "\n".join(f"• {tracked_data_name(datum)}" for datum in affected)
         box = QMessageBox(QMessageBox.Icon.Warning, "Remove Data",
-                          f"These use the selected items, and will be removed too:\n\n{names}", parent=self)
+                          f"These need the selected items, and will be removed too:\n\n{names}", parent=self)
         remove = box.addButton("Remove All", QMessageBox.ButtonRole.DestructiveRole)
         box.setDefaultButton(box.addButton(QMessageBox.StandardButton.Cancel))
         box.exec()
