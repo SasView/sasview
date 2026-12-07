@@ -129,7 +129,7 @@ class PerspectiveTest:
             perspective.acceptData(sample)
         assert perspective.associatedData == []
 
-    def testClosingDestroysItsPlotsButKeepsData(self, qapp, manager):
+    def testClosingRemovesItsPlotsButKeepsData(self, qapp, manager):
         (sample,) = load(manager, "sample")
         perspective = open_perspective(manager)
         perspective.acceptData(sample)
@@ -198,7 +198,7 @@ class PerspectiveTest:
         assert manager.all_data == [perspective]
         assert perspective.associatedPlots == []
 
-    def testClearPlotsDestroysThem(self, qapp, manager):
+    def testClearPlotsRemovesThem(self, qapp, manager):
         (sample,) = load(manager, "sample")
         perspective = open_perspective(manager)
         plot = add_plot(manager, perspective, sample)

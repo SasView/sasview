@@ -352,7 +352,7 @@ class InversionWidget(Perspective, Ui_PrInversion):
     def makePlots(self, fit_data: SasMeasurement, pr):
         fit_parameters = InversionFitModelParameters(pr.out)
         measurement = self.associatedSasMeasurement
-        # The new result replaces the previous one; its plot and fit die with it.
+        # The new result replaces the previous one; its plot and fit are removed with it.
         self.clearPlots()
         plot = TrackedPlot()
         self.addPlot(plot)

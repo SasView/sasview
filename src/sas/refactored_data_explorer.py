@@ -114,8 +114,7 @@ class NewDataExplorer(QWidget):
         self._recent_perspectives: list[Perspective] = []
         # Connected after the tree's own callbacks, so the tree is up to date when the Send state is refreshed.
         self._data_manager.data_added.connect(self.onDataAdded)
-        self._data_manager.data_removed.connect(self.onTrackingChanged)
-        self._data_manager.data_destroyed.connect(self.onDataDestroyed)
+        self._data_manager.data_removed.connect(self.onDataRemoved)
         self._data_manager.reference_added.connect(self.onTrackingChanged)
         self._data_manager.reference_removed.connect(self.onTrackingChanged)
         self._data_manager.data_changed.connect(self.onTrackingChanged)
@@ -164,14 +163,14 @@ class NewDataExplorer(QWidget):
             self.refreshSendState()
 
     def onTrackingChanged(self, datum: object, **kwargs: object):
-        # Removing data or (un)referencing it can change what may be sent.
+        # (Un)referencing data or changing it can change what may be sent.
         self.refreshSendState()
 
-    def onDataDestroyed(self, datum: object):
+    def onDataRemoved(self, datum: object):
         # Only perspectives can be Send targets.
         if isinstance(datum, Perspective):
             self._recent_perspectives = [p for p in self._recent_perspectives if p is not datum]
-            self.refreshSendState()
+        self.refreshSendState()
 
     @Slot()
     def onSelectionChanged(self):

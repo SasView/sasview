@@ -111,7 +111,7 @@ class GuiManager:
         # self._data_manager = DataManager()
         self._data_manager = NewDataManager()
         self._data_manager.data_added.connect(self.handleDataAdded)
-        self._data_manager.data_destroyed.connect(self.handleDataDestroyed)
+        self._data_manager.data_removed.connect(self.handleDataRemoved)
         self._data_manager.data_changed.connect(self.handleDataChanged)
         # The window currently showing each tracked plot.
         self._plot_windows: dict[TrackedPlot, PlotWindow] = {}
@@ -150,7 +150,7 @@ class GuiManager:
         if isinstance(datum, NewPerspective):
             self.new_perspective(datum)
 
-    def handleDataDestroyed(self, datum: object):
+    def handleDataRemoved(self, datum: object):
         if isinstance(datum, NewPerspective):
             self.removed_perspective(datum)
         elif isinstance(datum, TrackedPlot):

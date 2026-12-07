@@ -182,7 +182,7 @@ class Perspective(QDialog):
 
     def addPlot(self, plot: TrackedPlot):
         """Show a new plot as one of this perspective's plots. The plot belongs
-        to the perspective, so it is destroyed (and its window closed) along with
+        to the perspective, so it is removed (and its window closed) along with
         the perspective, or by `clearPlots`. It must not be tracked yet; fill in
         its references after adding it."""
         self._plot_references.append(self._data_manager.register_owned(self, plot))

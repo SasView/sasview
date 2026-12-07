@@ -24,7 +24,7 @@ class Item:
 class Recorder:
     """Records the signals a data manager sends, in order."""
 
-    SIGNALS = ("data_added", "data_removed", "reference_added", "reference_removed", "data_destroyed", "data_changed")
+    SIGNALS = ("data_added", "data_removed", "reference_added", "reference_removed", "data_changed")
 
     def __init__(self, manager: NewDataManager):
         self.events: list[tuple] = []
@@ -66,12 +66,17 @@ class TopLevelTest:
         assert manager.all_data == [item]
         assert events.of("data_added") == [(item,)]
 
-    def testRemovingUnusedDataDestroysIt(self, manager, events):
+    def testRemovingUnusedData(self, manager, events):
         (item,) = tracked(manager, "a")
         manager.remove_data(item)
         assert not manager.is_tracked(item)
         assert events.of("data_removed") == [(item,)]
-        assert events.of("data_destroyed") == [(item,)]
+
+    def testRemovingSendsSignalOnceItsReferencesAreReleased(self, manager, events):
+        holder, datum = tracked(manager, "holder", "datum")
+        manager.reference(holder, datum)
+        manager.remove_data(holder)
+        assert events.events[-2:] == [("reference_removed", holder, datum), ("data_removed", holder)]
 
     def testRemovingUntrackedDataFails(self, manager):
         with pytest.raises(ValueError):
@@ -85,7 +90,7 @@ class TopLevelTest:
 
 
 class ReferenceTest:
-    def testReleasingLastReferenceDestroysOwnedTarget(self, manager):
+    def testReleasingLastReferenceRemovesOwnedTarget(self, manager):
         (holder,) = tracked(manager, "holder")
         owned = Item("owned")
         ref = manager.register_owned(holder, owned)
@@ -156,7 +161,7 @@ class RemovalTest:
         assert not manager.is_tracked(holder)
         assert not manager.is_tracked(datum)
         assert manager.all_data == [other]
-        assert events.of("data_destroyed") == [(holder,), (datum,)]
+        assert events.of("data_removed") == [(holder,), (datum,)]
 
     def testRemovalReachesIndirectUsers(self, manager, events):
         outer, middle, datum = tracked(manager, "outer", "middle", "datum")
@@ -165,7 +170,7 @@ class RemovalTest:
 
         manager.remove_data(datum)
         assert manager.all_data == []
-        assert events.of("data_destroyed") == [(outer,), (middle,), (datum,)]
+        assert events.of("data_removed") == [(outer,), (middle,), (datum,)]
 
     def testRemovalWithSharedUser(self, manager):
         # top uses left and right, which both use datum.
@@ -264,15 +269,15 @@ class RemovalTest:
 
 
 class LifetimeTest:
-    def testDestroyingHolderCascades(self, manager, events):
+    def testRemovingHolderCascades(self, manager, events):
         (holder,) = tracked(manager, "holder")
         middle, leaf = Item("middle"), Item("leaf")
         manager.register_owned(holder, middle)
         manager.register_owned(middle, leaf)
 
         manager.remove_data(holder)
-        # A holder's targets are destroyed before the holder itself.
-        assert events.of("data_destroyed") == [(leaf,), (middle,), (holder,)]
+        # A holder's targets are removed before the holder itself.
+        assert events.of("data_removed") == [(leaf,), (middle,), (holder,)]
         assert manager.all_data == []
 
     def testRegisterOwnedOwnsTargetWithoutShowingIt(self, manager, events):
@@ -309,19 +314,19 @@ class SignalTest:
     def testFailingReceiverDoesNotInterruptUpdate(self, manager, caplog):
         holder, datum = tracked(manager, "holder", "datum")
         manager.reference(holder, datum)
-        destroyed = []
+        removed = []
 
         def failing(sender, **kwargs):
             raise RuntimeError("receiver bug")
 
         def recording(sender, **kwargs):
-            destroyed.append(sender)
+            removed.append(sender)
 
-        manager.data_destroyed.connect(failing)
-        manager.data_destroyed.connect(recording)
+        manager.data_removed.connect(failing)
+        manager.data_removed.connect(recording)
         manager.remove_data(datum)
 
-        assert destroyed == [holder, datum]
+        assert removed == [holder, datum]
         assert manager.all_data == []
         assert "receiver bug" in caplog.text
 

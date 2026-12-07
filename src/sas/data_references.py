@@ -4,7 +4,7 @@ attributes that hold them.
 A holder uses a tracked object (the target) through a `DataReference`, obtained
 from `NewDataManager.reference`. The data manager keeps its own record of every
 reference, so dropping the handle does nothing: it is only released when
-`release()` is called on it, or when its holder is destroyed. To make that hard
+`release()` is called on it, or when its holder is removed. To make that hard
 to get wrong, keep handles in a `ReferenceField` or a `ReferenceList`, which
 release a handle as soon as it is replaced or removed.
 
@@ -37,7 +37,7 @@ class DataReference[T]:
     keeping it alive. Obtained from `NewDataManager.reference`, which borrows
     the target. Release it once the holder no longer needs the target; all of a
     holder's references are released automatically when the holder itself is
-    destroyed."""
+    removed."""
     __slots__ = ("_manager", "_holder", "_target", "_released", "_required")
 
     # Whether the holder needs the target, unless the field holding the reference says otherwise.

@@ -7,13 +7,13 @@ obtained from `NewDataManager.reference` and kept in one of the holder's
 `ReferenceField`s or `ReferenceList`s (see `sas.data_references`), which
 release it when it is replaced or removed. The data explorer itself holds a
 reference to every top-level item. An object stays tracked as long as anything
-references it. Once nothing does, it is destroyed, releasing its own references
+references it. Once nothing does, it is removed, releasing its own references
 in turn. Callers only deal with their own objects and references, never with
 how the data manager stores them.
 
 Objects that belong to another tracked object rather than to the explorer, such
 as a perspective's result plots, are tracked with `NewDataManager.register_owned`
-instead of `add_data`, so they die with their holder. The holder owns them,
+instead of `add_data`, so they are removed with their holder. The holder owns them,
 whereas targets referenced with `NewDataManager.reference` are borrowed.
 
 Removing an object with `remove_data` also removes each holder that requires
@@ -89,13 +89,12 @@ class NewDataManager:
     Receivers are held by weak reference, so connect bound methods or functions,
     not lambdas (which would be garbage collected straight away).
         data_added(datum): datum was added to the top level of the explorer.
-        data_removed(datum): datum was removed from the top level of the
-            explorer. data_destroyed follows.
+        data_removed(datum): datum is no longer tracked, whether it was at the
+            top level of the explorer or not. Anything showing it should be
+            closed. Sent after the references datum held are released.
         reference_added(holder, target=target): holder now references target.
         reference_removed(holder, target=target): holder no longer references
             target.
-        data_destroyed(datum): nothing references datum any more, so it is no
-            longer tracked. Anything showing it should be closed.
         data_changed(datum): a tracked datum changed, and anything displaying it
             should be updated. Triggered by `notify_changed`.
     """
@@ -115,7 +114,6 @@ class NewDataManager:
         self.data_removed = Signal()
         self.reference_added = Signal()
         self.reference_removed = Signal()
-        self.data_destroyed = Signal()
         self.data_changed = Signal()
 
     # Internals
@@ -163,19 +161,19 @@ class NewDataManager:
     def _release(self, ref: DataReference):
         self._assert_owning_thread()
         self._unlink(ref)
-        if ref._holder is self._root:
-            _send(self.data_removed, ref._target.data)
-        else:
+        # Only remove_data releases root references, and the target is then
+        # always unused, so data_removed follows.
+        if ref._holder is not self._root:
             _send(self.reference_removed, ref._holder.data, target=ref._target.data)
-        self._destroy_if_unused(ref._target)
+        self._remove_if_unused(ref._target)
 
-    def _destroy_if_unused(self, node: _Node):
+    def _remove_if_unused(self, node: _Node):
         if node.dependents:
             return
         for ref in list(node.references):
             self._release(ref)
         del self._nodes[id(node.data)]
-        _send(self.data_destroyed, node.data)
+        _send(self.data_removed, node.data)
 
     # Modification
 
@@ -195,7 +193,7 @@ class NewDataManager:
         """Remove data, along with every holder that requires something removed
         (see `removal_of`). Holders that don't require it stay, and only lose
         their references to it, after which they are sent `data_changed`.
-        Whatever only the removed objects used is destroyed as well. Nothing is
+        Whatever only the removed objects used is removed as well. Nothing is
         left referencing removed data."""
         self._assert_owning_thread()
         removed = self._removal([self._node(datum) for datum in data])
@@ -215,13 +213,14 @@ class NewDataManager:
         # Users come first, so each object is unused by the time it is removed.
         for node in removed:
             if self._nodes.get(id(node.data)) is not node:
-                # Already destroyed, along with something removed before it.
+                # Already removed, along with something removed before it.
                 continue
             root_reference = self._root_reference(node)
             if root_reference is not None:
                 self._release(root_reference)
             else:
-                self._destroy_if_unused(node)
+                self._remove_if_unused(node)
+            assert not self.is_tracked(node.data), "Every user of a removed object is removed or releases it first"
 
         for survivor in survivors:
             self.notify_changed(survivor.data)
@@ -274,7 +273,7 @@ class NewDataManager:
     def register_owned[U](self, holder: object, target: U) -> OwnedReference[U]:
         """Register target, a new object, as part of holder, and return the
         reference through which holder owns it. Unlike `add_data`, target isn't
-        added to the top level of the explorer, so it is destroyed along with
+        added to the top level of the explorer, so it is removed along with
         its last holder. holder must already be tracked, and target must not
         be. To use an object that is already tracked, use `reference`."""
         self._assert_owning_thread()
@@ -303,7 +302,7 @@ class NewDataManager:
     def register_trend(self, trend: Trend):
         # Trends come from sasdata, so they can't hold references themselves.
         # Their references are only kept here, and released when the trend is
-        # destroyed.
+        # removed.
         self.add_data(trend)
         for datum in trend.data:
             self.reference(trend, datum)
