@@ -8,13 +8,13 @@ from matplotlib.figure import Figure
 from matplotlib.mathtext import MathTextParser
 from PySide6.QtWidgets import QDockWidget, QMainWindow, QTabWidget, QVBoxLayout, QWidget
 
-from sasdata.data import SasMeasurement
+from sasdata.data import SasData
 from sasdata.quantities.quantity import Quantity
 
 if TYPE_CHECKING:
     from sas.refactored import TrackedFit, TrackedPlot
 
-type Plottable = "SasMeasurement | TrackedFit"
+type Plottable = "SasData | TrackedFit"
 
 tab_name_dict = {0: "Data", 1: "Fit"}
 
@@ -131,10 +131,10 @@ class PlotWindow(QTabWidget):
         assert self.plot_object.data
         match tab:
             case 0:
-                return [self.plot_object.data.get()]
+                return [self.plot_object.data.get().sas_data]
             case 1:
                 assert self.plot_object.fit
-                return [self.plot_object.data.get(), self.plot_object.fit.get()]
+                return [self.plot_object.data.get().sas_data, self.plot_object.fit.get()]
             case _:
                 raise ValueError(f"The objects to be drawn in tab {tab} are not defined.")
 
@@ -153,7 +153,7 @@ class PlotWindow(QTabWidget):
             self.addTab(canvas_widget, tab_name(i))
             self.figures.append(figure)
 
-    def plot1d(self, data: SasMeasurement, axis: Axes, fit: "TrackedFit | None" = None):
+    def plot1d(self, data: SasData, axis: Axes, fit: "TrackedFit | None" = None):
         axis.set_title(data.name)
         axis.plot(data.abscissae.axes[0].value, data.ordinate.value, marker="o", linestyle="")
         axis.set_xlabel(axis_label(data.abscissae.axes[0]))
@@ -161,7 +161,7 @@ class PlotWindow(QTabWidget):
         axis.set_yscale("log")
         axis.set_xscale("log")
         if fit and fit.curve:
-            curve = fit.curve.get()
+            curve = fit.curve.get().sas_data
             axis.plot(curve.abscissae.axes[0].value, curve.ordinate.value)
         for modifier in self.plot_object.modifiers:
             modifier.get().modify_axes(axis)
@@ -186,7 +186,7 @@ class PlotWindow(QTabWidget):
         for i, axis in enumerate(axes):
             match i:
                 case 0:
-                    data = cast(SasMeasurement, plottables[0])
+                    data = cast(SasData, plottables[0])
                     fit = cast("TrackedFit", plottables[1]) if len(plottables) > 1 else None
                     self.plot1d(data, axis, fit)
                 case 1:

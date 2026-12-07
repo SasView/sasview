@@ -15,21 +15,20 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sasdata.data import SasData
 from sasdata.data_io.importer import Importer
 from sasdata.data_io.importers import AsciiImporter
 
 from sas.ascii_dialog.dialog import AsciiDialog
 from sas.data_explorer_drop_hint import DropHint
 from sas.data_explorer_filter_button import DataExplorerFilterButton
-from sas.data_explorer_tree import DataExplorerTree, tracked_data_name
+from sas.data_explorer_tree import DataExplorerTree
 from sas.data_manager import NewDataManager as DataManager
-from sas.data_manager import TrackedData
 from sas.dummy_perspective import DummyPerspective
 from sas.qtgui.Perspectives.Inversion.InversionWidget import InversionWidget
 from sas.qtgui.Utilities.MuMag.MuMag import MuMag
 from sas.refactored import Perspective, number_perspective
-from sas.tracked_objects import TrackedPlot
+from sas.stored_item import StoredItem
+from sas.tracked_objects import SasDataItem, TrackedPlot
 
 # TODO: Eventually, the values (should) never be None.
 # FIXME: Linter is complaining about DummyPew
@@ -188,7 +187,7 @@ class NewDataExplorer(QWidget):
             self.send_button.setEnabled(False)
             self.send_button.setToolTip("Open a perspective to send data to it")
             return
-        self.send_button.setToolTip(f"Send the selected data to {target.formatName}")
+        self.send_button.setToolTip(f"Send the selected data to {target.display_name}")
         # Mixed selections are rejected outright: everything selected must be accepted.
         self.send_button.setEnabled(target.canAccept(self.tree_view.currentTrackedData))
 
@@ -203,7 +202,7 @@ class NewDataExplorer(QWidget):
     def onRemove(self):
         """Remove the selected items. Whatever can't do without them is removed
         too, after the user confirms it, so nothing is left using removed data."""
-        selected: list[TrackedData] = []
+        selected: list[StoredItem] = []
         for datum in self.tree_view.currentTrackedData:
             if not any(datum is seen for seen in selected):
                 selected.append(datum)
@@ -215,10 +214,10 @@ class NewDataExplorer(QWidget):
             return
         self._data_manager.remove_data(*selected)
 
-    def confirmRemoval(self, affected: list[TrackedData]) -> bool:
+    def confirmRemoval(self, affected: list[StoredItem]) -> bool:
         """Ask whether to go ahead, given that the affected items will be removed
         along with the selection."""
-        names = "\n".join(f"• {tracked_data_name(datum)}" for datum in affected)
+        names = "\n".join(f"• {datum.display_name}" for datum in affected)
         box = QMessageBox(QMessageBox.Icon.Warning, "Remove Data",
                           f"These need the selected items, and will be removed too:\n\n{names}", parent=self)
         remove = box.addButton("Remove All", QMessageBox.ButtonRole.DestructiveRole)
@@ -229,10 +228,11 @@ class NewDataExplorer(QWidget):
     @Slot()
     def onPlot(self):
         to_plot = self.tree_view.currentTrackedDatum
-        if isinstance(to_plot, SasData):
+        if isinstance(to_plot, SasDataItem):
             plot_object = TrackedPlot()
             self._data_manager.add_data(plot_object)
-            plot_object.data = self._data_manager.reference(plot_object, to_plot)
+            plot_object.data = self._data_manager.reference(
+                plot_object, to_plot, lambda ref: setattr(plot_object, "data", None))
             self._data_manager.notify_changed(plot_object)
         else:
             QMessageBox.critical(
@@ -261,7 +261,7 @@ class NewDataExplorer(QWidget):
         clean_paths = self._get_files_from_directories(paths)
         measurements, failures = Importer().import_data(clean_paths)
         for measurement in measurements:
-            self._data_manager.add_data(measurement)
+            self._data_manager.add_data(SasDataItem(measurement))
 
         if failures:
             message = "The following files could not be loaded:"
@@ -341,4 +341,4 @@ class NewDataExplorer(QWidget):
                 logging.error(err)
                 loaded = {}
             for datum in loaded.values():
-                self._data_manager.add_data(datum)
+                self._data_manager.add_data(SasDataItem(datum))

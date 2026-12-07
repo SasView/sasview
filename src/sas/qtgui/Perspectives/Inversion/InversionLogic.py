@@ -8,6 +8,7 @@ from sasdata.dataset_types import one_dim
 
 from sas.qtgui.Plotting.PlotterData import Data1D
 from sas.sascalc.pr.invertor import Invertor
+from sas.tracked_objects import SasDataItem
 
 if TYPE_CHECKING:
     from sas.qtgui.Perspectives.Inversion.InversionWidget import InversionWidget
@@ -36,14 +37,14 @@ class InversionLogic:
 
     @property
     def data_is_loaded(self) -> bool:
-        return self.parent.associatedSasMeasurement is not None
+        return self.parent.associatedDataItem is not None
 
     @property
     def data(self) -> SasMeasurement:
         """Return the SasMeasurement associated with the parent widget."""
         if not self.data_is_loaded:
             raise ValueError("No data has been loaded into Inversion.")
-        return cast(SasMeasurement, self.parent.associatedSasMeasurement)
+        return cast(SasMeasurement, cast(SasDataItem, self.parent.associatedDataItem).sas_data)
 
     def isLoadedData(self) -> bool:
         """Return whether data has been loaded into this logic instance."""

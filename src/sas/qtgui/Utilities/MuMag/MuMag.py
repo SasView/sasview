@@ -13,7 +13,6 @@ from sasdata.quantities.unit_parser import parse_unit
 from sasdata.trend import Trend
 
 from sas.data_manager import NewDataManager as DataManager
-from sas.data_manager import TrackedData
 from sas.qtgui.Utilities.MuMag.datastructures import (
     ExperimentGeometry,
     FitFailure,
@@ -24,6 +23,8 @@ from sas.qtgui.Utilities.MuMag.datastructures import (
 from sas.qtgui.Utilities.MuMag.MuMagLib import MuMagLib
 from sas.qtgui.Utilities.MuMag.UI.MuMagUI import Ui_MuMagTool
 from sas.refactored import DataFormat, DataHandler, Perspective
+from sas.stored_item import StoredItem
+from sas.tracked_objects import TrendItem
 
 log = getLogger("MuMag")
 
@@ -90,7 +91,7 @@ class MuMag(Perspective, Ui_MuMagTool):
     def trend(self) -> Trend | None:
         if len(self.associatedData) == 0:
             return None
-        return cast(Trend, self.associatedData[0])
+        return cast(TrendItem, self.associatedData[0]).trend
 
     @property
     @override
@@ -100,14 +101,14 @@ class MuMag(Perspective, Ui_MuMagTool):
     @property
     @override
     def accepted_data(self) -> list[tuple[DataFormat, DataHandler]]:
-        return [(Trend, self.onTrend)]
+        return [(TrendItem, self.onTrend)]
 
     # The trend axes the analysis reads by name; a trend without all of them can't be used.
     REQUIRED_TREND_AXES = ("applied_magnetic_field", "saturation_magnetization", "demagnetizing_field")
 
     @override
-    def rejection_reason(self, datum: TrackedData) -> str | None:
-        missing = [axis for axis in self.REQUIRED_TREND_AXES if axis not in cast(Trend, datum).trend_axes]
+    def rejection_reason(self, datum: StoredItem) -> str | None:
+        missing = [axis for axis in self.REQUIRED_TREND_AXES if axis not in cast(TrendItem, datum).trend.trend_axes]
         if missing:
             return f"This trend is missing the axes {self.title} needs: {', '.join(missing)}."
         return None
@@ -117,7 +118,7 @@ class MuMag(Perspective, Ui_MuMagTool):
     def supports_multiple_data(self) -> bool:
         return False
 
-    def onTrend(self, datum: TrackedData):
+    def onTrend(self, datum: StoredItem):
         self.show_input_data()
         self.plot_tabs.setTabEnabled(0, True)
 

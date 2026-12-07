@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QWidget
 
 from sasdata.data import SasMeasurement
 
-from sas.data_manager import NewDataManager, TrackedData
+from sas.data_manager import NewDataManager
 from sas.qtgui.Perspectives.Inversion.DMaxExplorerWidget import DmaxWindow
 from sas.qtgui.Perspectives.Inversion.InversionLogic import InversionLogic
 from sas.qtgui.Perspectives.Inversion.Thread import CalcBatchPr, CalcPr, EstimateNT
@@ -21,7 +21,8 @@ from sas.qtgui.Utilities.GuiUtils import (
 )
 from sas.refactored import DataFormat, DataHandler, Perspective
 from sas.sascalc.pr.invertor import Invertor
-from sas.tracked_objects import FitModelParameters, TrackedFit, TrackedPlot
+from sas.stored_item import StoredItem
+from sas.tracked_objects import FitModelParameters, SasDataItem, TrackedFit, TrackedPlot
 
 
 class InversionFitModelParameters(FitModelParameters):
@@ -146,7 +147,7 @@ class InversionWidget(Perspective, Ui_PrInversion):
     @property
     @override
     def accepted_data(self) -> list[tuple[DataFormat, DataHandler]]:
-        return [(SasMeasurement, self.onSasMeasurement)]
+        return [(SasDataItem, self.onSasData)]
 
     @property
     @override
@@ -224,7 +225,7 @@ class InversionWidget(Perspective, Ui_PrInversion):
     def q_min(self) -> float:
         return self.currentResult.calculator.q_min
 
-    def onSasMeasurement(self, datum: TrackedData):
+    def onSasData(self, datum: StoredItem):
         # FIXME: This mutates the data even for other perspectives.
         self.currentResult.logic.add_errors()
         qmin, qmax = self.currentResult.logic.computeDataRange()
@@ -297,8 +298,8 @@ class InversionWidget(Perspective, Ui_PrInversion):
             self.posFractionValue.setText(format_float(out.pos_frac))
             self.sigmaPosFractionValue.setText(format_float(out.pos_err))
 
-        if self.associatedSasMeasurement:
-            self.dataNameLabel.setText(self.associatedSasMeasurement.name)
+        if self.associatedDataItem:
+            self.dataNameLabel.setText(self.associatedDataItem.display_name)
 
     def clearGuiValues(self):
         value_text_boxes = [
@@ -351,16 +352,18 @@ class InversionWidget(Perspective, Ui_PrInversion):
 
     def makePlots(self, fit_data: SasMeasurement, pr):
         fit_parameters = InversionFitModelParameters(pr.out)
-        measurement = self.associatedSasMeasurement
+        measurement = self.associatedDataItem
         # The new result replaces the previous one; its plot and fit are removed with it.
         self.clearPlots()
         plot = TrackedPlot()
         self.addPlot(plot)
-        plot.data = self._data_manager.reference(plot, measurement)
+        plot.data = self._data_manager.reference(plot, measurement, lambda ref: setattr(plot, "data", None))
         tracked_fit = TrackedFit(fit_parameters)
-        plot.fit = self._data_manager.register_owned(plot, tracked_fit)
-        tracked_fit.curve = self._data_manager.register_owned(tracked_fit, fit_data)
-        tracked_fit.data = self._data_manager.reference(tracked_fit, measurement)
+        plot.fit = self._data_manager.register_owned(plot, tracked_fit, lambda ref: setattr(plot, "fit", None))
+        tracked_fit.curve = self._data_manager.register_owned(
+            tracked_fit, SasDataItem(fit_data), lambda ref: setattr(tracked_fit, "curve", None))
+        tracked_fit.data = self._data_manager.reference(
+            tracked_fit, measurement, lambda ref: setattr(tracked_fit, "data", None))
         self.showPlotsEvent.emit()
 
     def showPlots(self):

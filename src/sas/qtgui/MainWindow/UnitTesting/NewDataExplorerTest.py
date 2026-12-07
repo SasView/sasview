@@ -1,21 +1,31 @@
 """Tests for the refactored data explorer and the perspective base class, as driven by the data manager."""
+from abc import ABCMeta
+
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QObject, Qt
 from PySide6.QtWidgets import QTreeWidgetItem, QTreeWidgetItemIterator
 
 from sas.data_explorer_filter_button import FILTER_TYPES
 from sas.data_manager import NewDataManager
 from sas.refactored import Perspective, number_perspective
 from sas.refactored_data_explorer import NewDataExplorer
+from sas.stored_item import ItemCategory, StoredItem
 from sas.tracked_objects import FitModelParameters, TrackedFit, TrackedPlot
 
 
-class Sample:
+class Sample(StoredItem):
     """Stand-in for loaded data."""
 
     def __init__(self, name: str):
         self.name = name
-        self.formatName = name
+
+    @property
+    def display_name(self) -> str:
+        return self.name
+
+    @property
+    def category(self) -> ItemCategory:
+        return ItemCategory.DATA
 
     def __repr__(self):
         return f"Sample({self.name!r})"
@@ -73,7 +83,7 @@ def open_perspective(manager: NewDataManager, **kwargs) -> SamplePerspective:
 def add_plot(manager: NewDataManager, perspective: Perspective, sample: Sample) -> TrackedPlot:
     plot = TrackedPlot()
     perspective.addPlot(plot)
-    plot.data = manager.reference(plot, sample)
+    plot.data = manager.reference(plot, sample, lambda ref: setattr(plot, "data", None))
     return plot
 
 
@@ -82,12 +92,23 @@ def add_fit_plot(manager: NewDataManager, perspective: Perspective,
     """A plot of sample with a fit to it, the way the Inversion perspective makes them."""
     plot = add_plot(manager, perspective, sample)
     fit = TrackedFit(FitModelParameters())
-    plot.fit = manager.register_owned(plot, fit)
+    plot.fit = manager.register_owned(plot, fit, lambda ref: setattr(plot, "fit", None))
     curve = Sample("curve")
-    fit.curve = manager.register_owned(fit, curve)
-    fit.data = manager.reference(fit, sample)
+    fit.curve = manager.register_owned(fit, curve, lambda ref: setattr(fit, "curve", None))
+    fit.data = manager.reference(fit, sample, lambda ref: setattr(fit, "data", None))
     manager.notify_changed(fit)
     return plot, fit, curve
+
+
+def testQtItemMissingInterfaceAsserts(qapp):
+    """Qt classes can be instantiated while abstract, so the interface's own bodies assert instead."""
+    class Incomplete(QObject, StoredItem, metaclass=type("Meta", (ABCMeta, type(QObject)), {})):
+        @property
+        def display_name(self) -> str:
+            return "incomplete"
+
+    with pytest.raises(AssertionError, match="category"):
+        _ = Incomplete().category
 
 
 class PerspectiveTest:
@@ -170,21 +191,21 @@ class PerspectiveTest:
         plot = add_plot(manager, perspective, sample)
         modifier = Sample("modifier")
         manager.add_data(modifier)
-        plot.modifiers.append(manager.reference(plot, modifier))
+        plot.modifiers.append(manager.reference(plot, modifier, plot.modifiers.remove))
 
         manager.remove_data(modifier)
         assert list(plot.modifiers) == []  # Drawing the plot goes through every modifier.
         assert perspective.associatedPlots == [plot]
 
-    def testRemovingFitCurveRemovesFitButKeepsPlot(self, qapp, manager):
+    def testRemovingFitCurveKeepsFit(self, qapp, manager):
         (sample,) = load(manager, "sample")
         perspective = open_perspective(manager)
         plot, fit, curve = add_fit_plot(manager, perspective, sample)
 
-        assert manager.removal_of(curve) == [fit, curve]
+        assert manager.removal_of(curve) == [curve]
         manager.remove_data(curve)
-        assert not manager.is_tracked(fit)
-        assert not plot.fit
+        assert fit.curve is None
+        assert plot.fit.get() is fit
         assert perspective.associatedPlots == [plot]
 
     def testRemovingFittedDataRemovesFitAndPlot(self, qapp, manager):
@@ -247,8 +268,8 @@ class ExplorerTreeTest:
 
     def testReferencesShownUnderEveryOccurrenceOfHolder(self, explorer, manager):
         outer, holder, sample = load(manager, "outer", "holder", "sample")
-        manager.reference(outer, holder)
-        ref = manager.reference(holder, sample)
+        manager.reference(outer, holder, None)
+        ref = manager.reference(holder, sample, None)
         holder_items = items_showing(explorer, holder)
         assert len(holder_items) == 2
         assert all(children_of(item) == [sample] for item in holder_items)
@@ -259,20 +280,20 @@ class ExplorerTreeTest:
     def testNewItemShowsWhatItAlreadyReferences(self, explorer, manager):
         outer, sample = load(manager, "outer", "sample")
         owned = Sample("owned")
-        manager.register_owned(sample, owned)
-        manager.reference(outer, sample)
+        manager.register_owned(sample, owned, None)
+        manager.reference(outer, sample, None)
         (nested,) = [item for item in items_showing(explorer, sample) if item.parent() is not None]
         assert children_of(nested) == [owned]
 
     def testOnlyBorrowedChildrenAreMarked(self, explorer, manager):
         holder, sample = load(manager, "holder", "sample")
-        manager.reference(holder, sample)
+        manager.reference(holder, sample, None)
         owned = Sample("owned")
-        manager.register_owned(holder, owned)
+        manager.register_owned(holder, owned, None)
         # Including when the holder's item is made after the references.
         outer = Sample("outer")
         manager.add_data(outer)
-        manager.reference(outer, holder)
+        manager.reference(outer, holder, None)
 
         for holder_item in items_showing(explorer, holder):
             borrowed, part = holder_item.child(0), holder_item.child(1)
@@ -296,7 +317,7 @@ class ExplorerTreeTest:
         (sample,) = load(manager, "sample")
         plot = TrackedPlot()
         manager.add_data(plot)
-        plot.data = manager.reference(plot, sample)
+        plot.data = manager.reference(plot, sample, lambda ref: setattr(plot, "data", None))
         manager.notify_changed(plot)
         (item,) = items_showing(explorer, plot)
         assert item.text(0) == "Plot of sample"
@@ -304,12 +325,15 @@ class ExplorerTreeTest:
     def testFilterHidesNewChildrenOfHiddenTypes(self, explorer, manager):
         (sample,) = load(manager, "sample")
         perspective = open_perspective(manager)
-        explorer.tree_view.setShownTypes({"Perspective"})
+        explorer.tree_view.setShownTypes({ItemCategory.PERSPECTIVE})
         perspective.acceptData(sample)
         assert all(item.isHidden() for item in items_showing(explorer, sample))
 
-        explorer.tree_view.setShownTypes(set(FILTER_TYPES))
+        explorer.tree_view.setShownTypes(set(ItemCategory))
         assert not any(item.isHidden() for item in items_showing(explorer, sample))
+
+    def testFilterOffersEveryCategory(self):
+        assert set(FILTER_TYPES) == set(ItemCategory)
 
 
 class ExplorerRemoveTest:
@@ -343,7 +367,7 @@ class ExplorerRemoveTest:
         perspective.acceptData(sample)
         plot = TrackedPlot()
         manager.add_data(plot)
-        plot.data = manager.reference(plot, sample)
+        plot.data = manager.reference(plot, sample, lambda ref: setattr(plot, "data", None))
 
         select(explorer, sample)
         explorer.onRemove()
