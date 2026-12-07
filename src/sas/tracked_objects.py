@@ -1,13 +1,6 @@
-"""Non-GUI objects tracked by the data manager alongside the raw data.
-
-Like any other user of the data manager, these hold the tracked objects they
-use through `DataReference`s, kept in a `ReferenceField` or `ReferenceList`.
-Values only they own are plain fields.
-
-This module must stay free of Qt imports, as it is imported by
-:mod:`sas.data_manager`. The windows displaying these objects are managed by
-the GUI, which listens to the data manager's hooks.
-"""
+"""Non-GUI objects tracked by the data manager alongside the raw data. This
+module must not import Qt, as `sas.data_manager` imports it; the GUI shows
+these objects by listening to the data manager's signals."""
 from abc import ABC
 from dataclasses import dataclass, field
 from functools import partial
@@ -26,9 +19,8 @@ class FitModelParameters(ABC):
 # values are still different items in the explorer.
 @dataclass(eq=False)
 class TrackedFit:
-    """The result of fitting a model to data (or a theory, without data).
-
-    Fill in its curve with `register_owned` once the fit is tracked."""
+    """The result of fitting a model to data (or a theory, without data). Fill
+    in its curve with `register_owned` once the fit is tracked."""
     model_parameters: FitModelParameters
     # The fitted curve, part of this fit. Unlike most owned targets it is
     # required: a fit without its curve is meaningless.

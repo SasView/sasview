@@ -1,39 +1,9 @@
-"""Bookkeeping of all the data loaded into SasView, and of which objects use
-which.
-
-Objects are tracked with `shared_ptr`-like semantics. An object (the holder)
-using another tracked object (the target) does so through a `DataReference`,
-obtained from `NewDataManager.reference` and kept in one of the holder's
-`ReferenceField`s or `ReferenceList`s (see `sas.data_references`), which
-release it when it is replaced or removed. The data explorer itself holds a
-reference to every top-level item. An object stays tracked as long as anything
-references it. Once nothing does, it is removed, releasing its own references
-in turn. Callers only deal with their own objects and references, never with
-how the data manager stores them.
-
-Objects that belong to another tracked object rather than to the explorer, such
-as a perspective's result plots, are tracked with `NewDataManager.register_owned`
-instead of `add_data`, so they are removed with their holder. The holder owns them,
-whereas targets referenced with `NewDataManager.reference` are borrowed.
-
-Removing an object with `remove_data` also removes each holder that requires
-it, and in turn the holders requiring those. Holders that don't require it
-just lose their references to it, so nothing ever references removed data. By
-default, a holder requires what it borrows but not what it owns (see
-`sas.data_references`).
-
-Values owned by a single object, which are never shared or shown in the
-explorer, are kept as plain fields rather than references.
-
-This module must not depend on Qt. The GUI integrates with the data manager by
-connecting receivers to its signals (see `NewDataManager`).
-
-The data manager is not thread safe. It must only be modified from the thread
-that created it (in practice the GUI thread), since receivers run synchronously
-on the thread that modified it, and would otherwise update widgets from another
-thread. This is asserted on every modification. Work finishing in a worker
-thread must hand its results to the GUI thread first, e.g. through a Qt signal.
-"""
+"""Bookkeeping of the data loaded into SasView, and of which objects use which.
+An object (the holder) uses another tracked object (the target) through a
+`DataReference` (see `sas.data_references`), and stays tracked as long as
+anything references it; the explorer references each of its top-level items.
+This module must not depend on Qt, and the data manager must only be modified
+from the thread that created it (the GUI thread)."""
 import logging
 import threading
 from typing import TypeVar, cast
@@ -82,22 +52,11 @@ class _Node:
 
 
 class NewDataManager:
-    """Tracks data, and the references between them.
-
-    Signals (blinker). The sender is the object the signal is about, so a
-    receiver can listen for a single object with `connect(receiver, sender=obj)`.
-    Receivers are held by weak reference, so connect bound methods or functions,
-    not lambdas (which would be garbage collected straight away).
-        data_added(datum): datum was added to the top level of the explorer.
-        data_removed(datum): datum is no longer tracked, whether it was at the
-            top level of the explorer or not. Anything showing it should be
-            closed. Sent after the references datum held are released.
-        reference_added(holder, target=target): holder now references target.
-        reference_removed(holder, target=target): holder no longer references
-            target.
-        data_changed(datum): a tracked datum changed, and anything displaying it
-            should be updated. Triggered by `notify_changed`.
-    """
+    """Tracks data and the references between them. The GUI follows it through
+    the blinker signals set up in `__init__`, whose sender is the object they
+    are about, so `connect(receiver, sender=obj)` listens to a single object.
+    Receivers are held weakly, so connect bound methods or functions, not
+    lambdas."""
 
     def __init__(self):
         # The root's references are the top-level items of the explorer.
@@ -110,10 +69,16 @@ class NewDataManager:
 
         # Per instance rather than blinker's global named signals, so separate
         # data managers (e.g. in tests) don't share receivers.
+        # (datum): datum was added to the top level of the explorer.
         self.data_added = Signal()
+        # (datum): datum is no longer tracked, so anything showing it should be
+        # closed. Sent after the references datum held are released.
         self.data_removed = Signal()
+        # (holder, target=target): holder now references target.
         self.reference_added = Signal()
+        # (holder, target=target): holder no longer references target.
         self.reference_removed = Signal()
+        # (datum): datum changed, so anything showing it should be updated.
         self.data_changed = Signal()
 
     # Internals

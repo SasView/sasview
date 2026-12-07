@@ -1,30 +1,7 @@
 """The holder's side of the data manager: handles to tracked objects, and the
-attributes that hold them.
-
-A holder uses a tracked object (the target) through a `DataReference`, obtained
-from `NewDataManager.reference`. The data manager keeps its own record of every
-reference, so dropping the handle does nothing: it is only released when
-`release()` is called on it, or when its holder is removed. To make that hard
-to get wrong, keep handles in a `ReferenceField` or a `ReferenceList`, which
-release a handle as soon as it is replaced or removed.
-
-A reference also records how the holder relates to its target, which decides
-what happens to the holder when the target is removed from the explorer:
-
-- Owned or borrowed. A target registered with `NewDataManager.register_owned`
-  is part of its holder, such as a perspective's result plots, and is held
-  through an `OwnedReference`. One referenced with `NewDataManager.reference`
-  is borrowed from elsewhere, such as the data in a trend, and is held through
-  a plain `DataReference`.
-- Required or optional (`DataReference.required`). A holder that loses a
-  required target is removed along with it. One that loses only optional
-  targets stays, and just loses those references. By default, borrowed targets
-  are required and owned ones optional. The field holding the reference can
-  override this (see `ReferenceField` and `ReferenceList`).
-
-This module must not depend on Qt, nor import `sas.data_manager` at runtime
-(`sas.data_manager` imports `sas.tracked_objects`, which imports this module).
-"""
+attributes that hold them. A handle is only released by `release()` or when its
+holder is removed, so keep handles in a `ReferenceField` or `ReferenceList`,
+which release them as soon as they are replaced or removed."""
 from collections.abc import Iterable, MutableSequence
 from typing import TYPE_CHECKING, Any, overload
 
@@ -33,11 +10,10 @@ if TYPE_CHECKING:
 
 
 class DataReference[T]:
-    """A handle through which a holder uses a tracked object (the target),
-    keeping it alive. Obtained from `NewDataManager.reference`, which borrows
-    the target. Release it once the holder no longer needs the target; all of a
-    holder's references are released automatically when the holder itself is
-    removed."""
+    """A handle through which a holder borrows a tracked object (the target),
+    keeping it alive. Obtained from `NewDataManager.reference`. If the target
+    is removed, a holder that requires it (see `required`) is removed too;
+    otherwise the holder just loses this reference."""
     __slots__ = ("_manager", "_holder", "_target", "_released", "_required")
 
     # Whether the holder needs the target, unless the field holding the reference says otherwise.
@@ -79,10 +55,9 @@ class DataReference[T]:
 
 
 class OwnedReference[T](DataReference[T]):
-    """A reference to a target that is part of its holder, rather than borrowed
-    from elsewhere. Obtained from `NewDataManager.register_owned`, which
-    registers the target. Unless the field holding it says otherwise, the
-    holder can do without the target."""
+    """A reference to a target that is part of its holder, rather than borrowed.
+    Obtained from `NewDataManager.register_owned`. Unlike borrowed targets,
+    owned ones are optional unless the field holding them says otherwise."""
     __slots__ = ()
 
     _required_by_default = False
@@ -95,27 +70,11 @@ def _set_required(ref: DataReference | None, required: bool | None):
 
 
 class ReferenceField:
-    """An attribute holding a `DataReference`, or None. Assigning to it releases
-    the reference it replaces, so a holder can't keep its old target alive by
-    accident:
-
-        class Plot:
-            data = ReferenceField()
-
-        plot.data = manager.reference(plot, d1)
-        plot.data = manager.reference(plot, d2)  # releases the reference to d1
-        plot.data = None                         # releases the reference to d2
-
-    It can also be used as the default of a dataclass field, which then defaults
-    to None:
-
-        data: DataReference[SasData] | None = ReferenceField()
-
-    required overrides whether the holder can do without the targets of the
-    references stored in it (see `DataReference.required`):
-
-        modifier: DataReference[PlotModifier] | None = ReferenceField(required=False)
-    """
+    """An attribute holding a `DataReference` or None, which releases the
+    reference it replaces when assigned to. It works as the default of a
+    dataclass field, e.g. `data: DataReference[SasData] | None =
+    ReferenceField()`, and `required` overrides whether the holder requires the
+    targets stored in it (see `DataReference.required`)."""
 
     def __init__(self, *, required: bool | None = None):
         self._required = required
@@ -143,16 +102,10 @@ class ReferenceField:
 
 
 class ReferenceList[T](MutableSequence[DataReference[T]]):
-    """A list of `DataReference`s that releases every reference removed from it,
-    whether by `remove`, `pop`, `del`, `clear` or by being replaced.
-
-    required overrides whether the holder can do without the targets of the
-    references stored in it (see `DataReference.required`). As the default of a
-    dataclass field:
-
-        modifiers: ReferenceList[PlotModifier] = field(
-            default_factory=partial(ReferenceList, required=False))
-    """
+    """A list of `DataReference`s that releases every reference removed or
+    replaced. `required` overrides whether the holder requires the targets
+    stored in it (see `DataReference.required`); as a dataclass field, pass it
+    with e.g. `field(default_factory=partial(ReferenceList, required=False))`."""
 
     def __init__(self, references: Iterable[DataReference[T]] = (), *, required: bool | None = None):
         self._required = required
