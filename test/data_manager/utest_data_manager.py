@@ -175,7 +175,7 @@ class RemovalTest:
         assert not manager.is_stored(holder)
         assert not manager.is_stored(item)
         assert manager.all_items == [other]
-        assert events.of("item_removed") == [(holder,), (item,)]
+        assert events.of("item_removed") == [(item,), (holder,)]
 
     def testRemovalReachesIndirectUsers(self, manager, events):
         outer, middle, item = stored(manager, "outer", "middle", "item")
@@ -184,7 +184,7 @@ class RemovalTest:
 
         manager.remove_items(item)
         assert manager.all_items == []
-        assert events.of("item_removed") == [(outer,), (middle,), (item,)]
+        assert events.of("item_removed") == [(item,), (middle,), (outer,)]
 
     def testRemovalWithSharedUser(self, manager):
         # top uses left and right, which both use item.
@@ -213,7 +213,7 @@ class RemovalTest:
         owned = Item("owned")
         manager.register_owned(holder, owned, None)
 
-        assert manager.removal_of(owned) == [owned]
+        assert manager.would_remove(owned) == [owned]
         manager.remove_items(owned)
         assert manager.references_of(holder) == []
         assert not manager.is_stored(owned)
@@ -261,7 +261,7 @@ class RemovalTest:
         assert manager.all_items == [outer, holder]
         assert manager.references_of(outer) == [holder]
 
-    def testHolderIsRemovedIfItRequiresAnythingRemoved(self, manager):
+    def testHolderIsRemovedIfItRequiresAnythingRemoved(self, manager, events):
         # holder can do without item, but not without middle, which requires item.
         item, middle = stored(manager, "item", "middle")
         holder = OptionalHolder()
@@ -271,25 +271,27 @@ class RemovalTest:
         manager.reference(middle, item, None)
         manager.reference(holder, middle, None)
 
-        assert manager.removal_of(item) == [holder, middle, item]
+        assert set(manager.would_remove(item)) == {item, middle, holder}
         manager.remove_items(item)
         assert manager.all_items == []
+        assert events.of("item_changed") == []  # holder lost an optional reference, but is removed too.
 
-    def testRemovingSeveralAtOnce(self, manager):
+    def testRemovingSeveralAtOnce(self, manager, events):
         first, second, other = stored(manager, "first", "second", "other")
         holder = OptionalHolder()
         manager.add_item(holder)
         holder.items.extend(manager.reference(holder, item, holder.items.remove) for item in (first, second))
 
-        assert manager.removal_of(first, second) == [first, second]
+        assert set(manager.would_remove(first, second)) == {first, second}
         manager.remove_items(first, second)
         assert manager.all_items == [other, holder]
         assert holder.items.targets == []
+        assert events.of("item_changed") == [(holder,)]  # Once, though it lost two references.
 
-    def testRemovalOfChangesNothing(self, manager, events):
+    def testWouldRemoveChangesNothing(self, manager, events):
         holder, item = stored(manager, "holder", "item")
         manager.reference(holder, item, None)
-        assert manager.removal_of(item) == [holder, item]
+        assert set(manager.would_remove(item)) == {item, holder}
         assert manager.all_items == [holder, item]
         assert events.of("reference_removed") == []
 
@@ -361,7 +363,7 @@ class SignalTest:
         manager.item_removed.connect(recording)
         manager.remove_items(item)
 
-        assert removed == [holder, item]
+        assert removed == [item, holder]
         assert manager.all_items == []
         assert "receiver bug" in caplog.text
 

@@ -208,7 +208,7 @@ class NewDataExplorer(QWidget):
                 selected.append(datum)
         if not selected:
             return
-        affected = [datum for datum in self._data_manager.removal_of(*selected)
+        affected = [datum for datum in self._data_manager.would_remove(*selected)
                     if not any(datum is seen for seen in selected)]
         if affected and not self.confirmRemoval(affected):
             return

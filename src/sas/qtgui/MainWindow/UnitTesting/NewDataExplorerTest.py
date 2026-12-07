@@ -178,7 +178,7 @@ class PerspectiveTest:
         perspective.acceptData(sample)
         plot = add_plot(manager, perspective, sample)
 
-        assert manager.removal_of(plot) == [plot]
+        assert manager.would_remove(plot) == [plot]
         manager.remove_items(plot)
         assert not manager.is_stored(plot)
         assert perspective.associatedPlots == []
@@ -202,7 +202,7 @@ class PerspectiveTest:
         perspective = open_perspective(manager)
         plot, fit, curve = add_fit_plot(manager, perspective, sample)
 
-        assert manager.removal_of(curve) == [curve]
+        assert manager.would_remove(curve) == [curve]
         manager.remove_items(curve)
         assert fit.curve is None
         assert plot.fit.get() is fit

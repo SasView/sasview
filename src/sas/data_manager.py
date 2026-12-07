@@ -52,42 +52,56 @@ class NewDataManager:
         assert node is not None, f"{item!r} is not stored in the data manager."
         return node
 
+    def _release(self, ref: Reference):
+        """Release ref for its holder; see `Reference.release`."""
+        self._assert_owning_thread()
+        ref._holder.release(ref)
+
     def _reference_released(self, ref: Reference):
         """Called by a node once it has released ref."""
         _send(self.reference_removed, ref._holder.item, target=ref._target.item)
 
+    def _unstore(self, node: ItemNode):
+        """Called by a node when its removal starts."""
+        del self._nodes[id(node.item)]
+
     def _node_removed(self, node: ItemNode):
         """Called by a node once it is removed and has released all references from and to it."""
-        del self._nodes[id(node.item)]
         _send(self.item_removed, node.item)
-
-    def _holders_changed(self, holders: list[ItemNode]):
-        """Called once a removal is done, with the holders that stayed but lost references."""
-        for holder in holders:
-            self.notify_changed(holder.item)
 
     # Modification
 
     def add_item(self, item: StoredItem):
-        """Store item at the top level."""
+        """Store item at the top level, which keeps it stored even when nothing uses it."""
         self._assert_owning_thread()
         node = self._nodes.get(id(item))
         if node is None:
             node = self._nodes[id(item)] = ItemNode(self, item)
-        elif node.top_level:
+        elif node.sticky:
             return
-        node.top_level = True
+        node.sticky = True
         _send(self.item_added, item)
 
     def remove_items(self, *items: StoredItem):
-        """Remove items, along with what `removal_of` lists and whatever only removed objects used. Other holders lose
+        """Remove items, along with what `would_remove` lists and whatever only removed objects used. Other holders lose
         their references to them, and are sent `item_changed`."""
         self._assert_owning_thread()
-        ItemNode.remove_all([self._node(item) for item in items])
+        nodes = [self._node(item) for item in items]
+        removed: set[ItemNode] = set().union(*(node.would_remove() for node in nodes))
+        changed = {ref._holder for node in removed for ref in node.dependents} - removed
+        for node in nodes:
+            node.remove()
+        for holder in changed:
+            if self.is_stored(holder.item):  # An on_removed callback may have removed it.
+                self.notify_changed(holder.item)
 
-    def removal_of(self, *items: StoredItem) -> list[StoredItem]:
-        """What `remove_items(*items)` would remove (see `ItemNode.removal_of`). Nothing is changed."""
-        return [node.item for node in ItemNode.removal_of([self._node(item) for item in items])]
+    def would_remove(self, *items: StoredItem) -> list[StoredItem]:
+        """What `remove_items(*items)` would remove, besides parts nothing else uses: items and every holder that requires
+        something removed (see `Reference.required`). Nothing is changed."""
+        found: set[ItemNode] = set()
+        for node in [self._node(item) for item in items]:
+            found |= node.would_remove()
+        return [node.item for node in found]
 
     def reference[U: StoredItem](self, holder: StoredItem, target: U, on_removed: OnRemoved) -> Reference[U]:
         """A new reference through which holder borrows target, both already stored. The caller owns it: when it must go,
@@ -160,13 +174,13 @@ class NewDataManager:
         if node is None:
             return []
         ordered: list[ItemNode] = []
-        visited: set[int] = set()
+        visited: set[ItemNode] = set()
 
         def visit(node: ItemNode):
             for ref in node.dependents:
                 holder = ref._holder
-                if id(holder) not in visited:
-                    visited.add(id(holder))
+                if holder not in visited:
+                    visited.add(holder)
                     # References can't form cycles, so this ends, and puts every holder of a node before the node itself.
                     visit(holder)
                     ordered.append(holder)
@@ -177,7 +191,7 @@ class NewDataManager:
     @property
     def all_items(self) -> list[StoredItem]:
         """The top-level items, in the order they were first stored."""
-        return [node.item for node in self._nodes.values() if node.top_level]
+        return [node.item for node in self._nodes.values() if node.sticky]
 
     def items_of_type(self, item_type: type[T]) -> list[T]:
         """The top-level items of type item_type."""

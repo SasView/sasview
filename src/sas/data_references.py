@@ -16,15 +16,14 @@ type OnRemoved = Callable[[Reference], None] | None
 class ItemNode:
     """A stored object, with the references it holds and the references to it (its dependents). Removing it also removes
     the holders that require it, and has the owners of all remaining references from and to it release them."""
-    __slots__ = ("manager", "item", "top_level", "references", "dependents", "_removed")
+    __slots__ = ("manager", "item", "sticky", "references", "dependents")
 
     def __init__(self, manager: "NewDataManager", item: StoredItem):
         self.manager = manager
         self.item = item
-        self.top_level = False  # Whether the object is shown at the top level, which keeps it stored even when unused.
+        self.sticky = False  # Whether the item stays stored even when nothing uses it.
         self.references: list[Reference] = []  # The references this node holds, in the order they were made.
         self.dependents: list[Reference] = []  # The references to this node.
-        self._removed = False  # Set once removal starts, so releasing its last dependent doesn't remove it again.
 
     def link[R: Reference](self, target: "ItemNode", kind: type[R], on_removed: OnRemoved) -> R:
         """A new reference of type kind from this node to target. target must not already depend on this node, as a
@@ -38,106 +37,52 @@ class ItemNode:
     def reaches(self, goal: "ItemNode") -> bool:
         """Whether goal can be reached from this node by following references."""
         to_visit: list[ItemNode] = [self]
-        visited: set[int] = set()
+        visited: set[ItemNode] = set()
         while to_visit:
             node = to_visit.pop()
             if node is goal:
                 return True
-            if id(node) not in visited:
-                visited.add(id(node))
+            if node not in visited:
+                visited.add(node)
                 to_visit.extend(ref._target for ref in node.references)
         return False
 
     def release(self, ref: "Reference"):
         """Drop ref, one of this node's references, and remove its target if nothing else uses it."""
-        self.manager._assert_owning_thread()
-        assert any(held is ref for held in self.references), "This reference has already been released."
+        assert ref in self.references, "This reference has already been released."
         self.references.remove(ref)
-        ref._target.dependents.remove(ref)
+        target = ref._target
+        target.dependents.remove(ref)
         self.manager._reference_released(ref)
-        ref._target.remove_if_unused()
+        if not target.dependents and not target.sticky:
+            target.remove()  # Nothing uses it, so no holder stays.
 
-    def remove_if_unused(self):
-        if not self.dependents and not self.top_level and not self._removed:
-            self._remove_alone()
-
-    def removal(self) -> list["ItemNode"]:
-        """What removing this node takes with it (see `removal_of`). Nothing is changed."""
-        return ItemNode.removal_of([self])
+    def would_remove(self) -> set["ItemNode"]:
+        """The set of dependencies that `remove` would remove by propagation if invoked."""
+        found: set[ItemNode] = set()
+        to_visit: list[ItemNode] = [self]
+        while to_visit:
+            node = to_visit.pop()
+            if node not in found:
+                found.add(node)
+                to_visit.extend(ref._holder for ref in node.dependents if ref.required)
+        return found
 
     def remove(self):
-        """Remove this node, along with everything `removal` lists."""
-        ItemNode.remove_all([self])
-
-    @staticmethod
-    def removal_of(nodes: list["ItemNode"]) -> list["ItemNode"]:
-        """What removing nodes takes with it: the nodes themselves and every holder that requires something removed (see
-        `Reference.required`), users before the objects they use. Removal moves from objects to their users only, so
-        the owner of a removed part loses it but stays. Nothing is changed."""
-        removed: dict[int, ItemNode] = {}
-        to_remove = list(nodes)
-        while to_remove:
-            node = to_remove.pop(0)
-            if id(node) not in removed:
-                removed[id(node)] = node
-                to_remove.extend(ref._holder for ref in node.dependents if ref.required)
-
-        ordered: list[ItemNode] = []
-        visited: set[int] = set()
-
-        def visit(node: ItemNode):
-            if id(node) in visited:
-                return
-            visited.add(id(node))
-            # References can't form cycles, so this ends, and puts every removed holder of a node before the node itself.
-            for ref in node.dependents:
-                if id(ref._holder) in removed:
-                    visit(ref._holder)
-            ordered.append(node)
-
-        for node in removed.values():
-            visit(node)
-        return ordered
-
-    @staticmethod
-    def remove_all(nodes: list["ItemNode"]):
-        """Remove nodes along with everything `removal_of` lists, and the targets nothing else uses afterwards. Holders
-        that stay lose their references to removed nodes, and are reported to the manager once everything is removed."""
-        removed = ItemNode.removal_of(nodes)
-        removed_ids = {id(node) for node in removed}
-        survivors: list[ItemNode] = []
-        for node in removed:
-            for ref in node.dependents:
-                holder = ref._holder
-                if id(holder) not in removed_ids and not any(holder is survivor for survivor in survivors):
-                    survivors.append(holder)
-
-        # Users come first, so every holder that requires a node is removed before it.
-        for node in removed:
-            if not node._removed:  # Otherwise already removed, as something removed before it was its last user.
-                node._remove_alone()
-        if removed:
-            removed[0].manager._holders_changed(survivors)
-
-    def _remove_alone(self):
-        """Remove the node, having the owners of the references to it and of its own references release them. Holders
-        that require the node must be removed before it."""
-        self._removed = True
-        for ref in list(self.dependents):
-            assert not ref.required, "Holders that require a removed object are removed before it."
-            self._inform(ref)
+        """Remove this node, then query all dependencies for removal also."""
+        if not self.manager.is_stored(self.item):
+            return  # Already removed, through another holder that required it.
+        self.manager._unstore(self)  # From here on, releasing the references to it doesn't remove it again.
+        dependents = list(self.dependents)
+        for ref in dependents:
+            ref._release_through_owner()
         for ref in list(self.references):
-            self._inform(ref)
+            ref._release_through_owner()
         self.manager._node_removed(self)
 
-    @staticmethod
-    def _inform(ref: "Reference"):
-        """Have the owner of ref release it, or release it directly if it has none."""
-        if ref._on_removed is None:
-            ref.release()
-            return
-        ref._on_removed(ref)
-        assert not any(held is ref for held in ref._holder.references), "on_removed must release the reference."
+        for ref in dependents:
+            if ref.required:
+                ref._holder.remove()
 
 
 class Reference[T]:
@@ -167,7 +112,16 @@ class Reference[T]:
 
     def release(self):
         """Release the reference, which must not be used afterwards."""
-        self._holder.release(self)
+        self._holder.manager._release(self)
+
+    def _release_through_owner(self):
+        """Have the owner release this reference, as its holder or target is removed, or release it directly if it has
+        no owner."""
+        if self._on_removed is None:
+            self.release()
+            return
+        self._on_removed(self)
+        assert self not in self._holder.references, "on_removed must release the reference."
 
 
 class OwnedReference[T](Reference[T]):
@@ -229,9 +183,9 @@ class ReferenceList[T](MutableSequence[Reference[T]]):
     def _replace(self, references: list[Reference[T]]):
         """Make references the contents of the list, releasing the references it no longer contains. They are released
         first, so the list is unchanged if releasing fails."""
-        assert len({id(ref) for ref in references}) == len(references), "A reference can be in the list only once."
+        assert len(set(references)) == len(references), "A reference can be in the list only once."
         for ref in self._references:
-            if not any(ref is kept for kept in references):
+            if ref not in references:
                 ref.release()
         for ref in references:
             _set_required(ref, self._required)
@@ -261,7 +215,7 @@ class ReferenceList[T](MutableSequence[Reference[T]]):
         self._replace([])
 
     def insert(self, index: int, value: Reference[T]):
-        assert not any(ref is value for ref in self._references), "A reference can be in the list only once."
+        assert value not in self._references, "A reference can be in the list only once."
         _set_required(value, self._required)
         self._references.insert(index, value)
 
