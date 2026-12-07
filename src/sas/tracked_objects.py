@@ -14,7 +14,7 @@ from functools import partial
 
 from sasdata.data import SasData, SasMeasurement
 
-from sas.data_references import DataReference, ReferenceField, ReferenceList
+from sas.data_references import DataReference, OwnedReference, ReferenceField, ReferenceList
 from sas.refactored_plotting.PlotModifiers import PlotModifier
 
 
@@ -32,7 +32,7 @@ class TrackedFit:
     model_parameters: FitModelParameters
     # The fitted curve, part of this fit. Unlike most owned targets it is
     # required: a fit without its curve is meaningless.
-    curve: DataReference[SasMeasurement] | None = ReferenceField(required=True)
+    curve: OwnedReference[SasMeasurement] | None = ReferenceField(required=True)
     data: DataReference[SasData] | None = ReferenceField()
 
     @property

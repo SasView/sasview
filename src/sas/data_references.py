@@ -11,10 +11,11 @@ release a handle as soon as it is replaced or removed.
 A reference also records how the holder relates to its target, which decides
 what happens to the holder when the target is removed from the explorer:
 
-- Owned or borrowed (`DataReference.owned`). A target created with
-  `NewDataManager.register_owned` is part of its holder, such as a perspective's
-  result plots. One referenced with `NewDataManager.reference` is borrowed from
-  elsewhere, such as the data in a trend.
+- Owned or borrowed. A target registered with `NewDataManager.register_owned`
+  is part of its holder, such as a perspective's result plots, and is held
+  through an `OwnedReference`. One referenced with `NewDataManager.reference`
+  is borrowed from elsewhere, such as the data in a trend, and is held through
+  a plain `DataReference`.
 - Required or optional (`DataReference.required`). A holder that loses a
   required target is removed along with it. One that loses only optional
   targets stays, and just loses those references. By default, borrowed targets
@@ -34,25 +35,22 @@ if TYPE_CHECKING:
 
 class DataReference[T]:
     """A handle through which a holder uses a tracked object (the target),
-    keeping it alive. Obtained from `NewDataManager.reference`. Release it once
-    the holder no longer needs the target; all of a holder's references are
-    released automatically when the holder itself is destroyed."""
-    __slots__ = ("_manager", "_holder", "_target", "_released", "_owned", "_required")
+    keeping it alive. Obtained from `NewDataManager.reference`, which borrows
+    the target. Release it once the holder no longer needs the target; all of a
+    holder's references are released automatically when the holder itself is
+    destroyed."""
+    __slots__ = ("_manager", "_holder", "_target", "_released", "_required")
 
-    def __init__(self, manager: "NewDataManager", holder: "_Node", target: "_Node", owned: bool):
+    # Whether the holder needs the target, unless the field holding the reference says otherwise.
+    _required_by_default = True
+
+    def __init__(self, manager: "NewDataManager", holder: "_Node", target: "_Node"):
         self._manager = manager
         self._holder = holder
         self._target = target
         self._released = False
-        self._owned = owned
-        # None until a field sets it: required unless owned.
+        # None until a field sets it.
         self._required: bool | None = None
-
-    @property
-    def owned(self) -> bool:
-        """Whether the target is part of the holder (created with
-        `NewDataManager.register_owned`), rather than borrowed from elsewhere."""
-        return self._owned
 
     @property
     def required(self) -> bool:
@@ -61,7 +59,7 @@ class DataReference[T]:
         `RemovalAware`). Set by the field holding the reference; if it doesn't,
         borrowed targets are required and owned ones optional."""
         if self._required is None:
-            return not self._owned
+            return self._required_by_default
         return self._required
 
     def get(self) -> T:
@@ -80,6 +78,16 @@ class DataReference[T]:
     def release(self):
         if not self._released:
             self._manager._release(self)
+
+
+class OwnedReference[T](DataReference[T]):
+    """A reference to a target that is part of its holder, rather than borrowed
+    from elsewhere. Obtained from `NewDataManager.register_owned`, which
+    registers the target. Unless the field holding it says otherwise, the
+    holder can do without the target."""
+    __slots__ = ()
+
+    _required_by_default = False
 
 
 @runtime_checkable

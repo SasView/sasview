@@ -8,7 +8,7 @@ from functools import partial
 import pytest
 
 from sas.data_manager import NewDataManager
-from sas.data_references import DataReference, ReferenceField, ReferenceList
+from sas.data_references import DataReference, OwnedReference, ReferenceField, ReferenceList
 
 
 class Item:
@@ -469,7 +469,7 @@ class OptionalHolder:
     """A holder whose fields override whether their targets are required."""
     data: DataReference[Item] | None = ReferenceField(required=False)
     items: ReferenceList[Item] = field(default_factory=partial(ReferenceList, required=False))
-    owned: DataReference[Item] | None = ReferenceField(required=True)
+    owned: OwnedReference[Item] | None = ReferenceField(required=True)
 
 
 @dataclass(eq=False)
@@ -487,14 +487,14 @@ class OwnershipTest:
     def testBorrowedTargetsAreRequired(self, manager):
         holder, datum = tracked(manager, "holder", "datum")
         ref = manager.reference(holder, datum)
-        assert not ref.owned and ref.required
+        assert not isinstance(ref, OwnedReference) and ref.required
         assert not manager.owns(holder, datum)
 
     def testOwnedTargetsAreOptional(self, manager):
         (holder,) = tracked(manager, "holder")
         owned = Item("owned")
         ref = manager.register_owned(holder, owned)
-        assert ref.owned and not ref.required
+        assert isinstance(ref, OwnedReference) and not ref.required
         assert manager.owns(holder, owned)
 
     def testOwnsOnlyConcernsThatHolder(self, manager):
@@ -516,7 +516,7 @@ class OwnershipTest:
         holder.owned = manager.register_owned(holder, Item("owned"))
         assert not holder.data.required
         assert not holder.items[0].required
-        assert holder.owned.required and holder.owned.owned
+        assert holder.owned.required and isinstance(holder.owned, OwnedReference)
 
     def testListAppliesRequiredToInitialReferences(self, manager, holder):
         (datum,) = tracked(manager, "datum")

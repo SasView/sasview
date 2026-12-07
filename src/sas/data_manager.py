@@ -36,14 +36,14 @@ thread must hand its results to the GUI thread first, e.g. through a Qt signal.
 """
 import logging
 import threading
-from typing import TypeVar
+from typing import TypeVar, cast
 
 from blinker import Signal
 
 from sasdata.data import SasData, SasMeasurement
 from sasdata.trend import Trend
 
-from sas.data_references import DataReference, RemovalAware
+from sas.data_references import DataReference, OwnedReference, RemovalAware
 from sas.refactored_plotting.PlotModifiers import PlotModifier
 from sas.tracked_objects import TrackedFit, TrackedPlot
 
@@ -131,8 +131,8 @@ class NewDataManager:
             raise ValueError(f"{data!r} is not tracked by the data manager.")
         return node
 
-    def _link(self, holder: _Node, target: _Node, owned: bool = False) -> DataReference:
-        ref = DataReference(self, holder, target, owned)
+    def _link(self, holder: _Node, target: _Node, kind: type[DataReference] = DataReference) -> DataReference:
+        ref = kind(self, holder, target)
         holder.references.append(ref)
         target.dependents.append(ref)
         return ref
@@ -290,9 +290,9 @@ class NewDataManager:
         reference_added is sent before holder has stored the reference, so
         call `notify_changed(holder)` once holder is filled in, for anything
         showing it to catch up (e.g. its name in the explorer)."""
-        return self._reference(holder, target, owned=False)
+        return self._reference(holder, target, DataReference)
 
-    def register_owned[U](self, holder: object, target: U) -> DataReference[U]:
+    def register_owned[U](self, holder: object, target: U) -> OwnedReference[U]:
         """Register target, a new object, as part of holder, and return the
         reference through which holder owns it. Unlike `add_data`, target isn't
         added to the top level of the explorer, so it is destroyed along with
@@ -303,16 +303,16 @@ class NewDataManager:
             raise ValueError(f"{target!r} is already tracked by the data manager.")
         self._node(holder)
         self._nodes[id(target)] = _Node(target)
-        return self._reference(holder, target, owned=True)
+        return cast(OwnedReference[U], self._reference(holder, target, OwnedReference))
 
-    def _reference[U](self, holder: object, target: U, owned: bool) -> DataReference[U]:
+    def _reference(self, holder: object, target: object, kind: type[DataReference]) -> DataReference:
         self._assert_owning_thread()
         holder_node = self._node(holder)
         target_node = self._node(target)
         # A cycle would keep its members alive forever.
         if self._reaches(target_node, holder_node):
             raise ValueError(f"{target!r} already depends on {holder!r}.")
-        ref = self._link(holder_node, target_node, owned)
+        ref = self._link(holder_node, target_node, kind)
         _send(self.reference_added, holder, target=target)
         return ref
 
@@ -342,12 +342,12 @@ class NewDataManager:
         return [ref._target.data for ref in node.references if isinstance(ref._target.data, of_type)]
 
     def owns(self, holder: object, target: object) -> bool:
-        """Whether target is part of holder (see `DataReference.owned`), rather
-        than borrowed from elsewhere or not used by holder at all."""
+        """Whether target is part of holder (see `OwnedReference`), rather than
+        borrowed from elsewhere or not used by holder at all."""
         node = self._nodes.get(id(holder))
         if node is None:
             return False
-        return any(ref.owned and ref._target.data is target for ref in node.references)
+        return any(isinstance(ref, OwnedReference) and ref._target.data is target for ref in node.references)
 
     def dependents_of(self, target: object, of_type: type[T] = object) -> list[T]:
         """The objects of type of_type which reference target."""
