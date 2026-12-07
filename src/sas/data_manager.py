@@ -16,11 +16,11 @@ as a perspective's result plots, are tracked with `NewDataManager.register_owned
 instead of `add_data`, so they die with their holder. The holder owns them,
 whereas targets referenced with `NewDataManager.reference` are borrowed.
 
-Removing an object with `remove_data` asks each holder using it whether it can
-do without it. Those that can just lose their references to it; the rest are
-removed too, asking their own holders in turn. So nothing ever references
-removed data. By default, a holder can do without what it owns but not without
-what it borrows (see `sas.data_references`).
+Removing an object with `remove_data` also removes each holder that requires
+it, and in turn the holders requiring those. Holders that don't require it
+just lose their references to it, so nothing ever references removed data. By
+default, a holder requires what it borrows but not what it owns (see
+`sas.data_references`).
 
 Values owned by a single object, which are never shared or shown in the
 explorer, are kept as plain fields rather than references.
@@ -43,7 +43,7 @@ from blinker import Signal
 from sasdata.data import SasData, SasMeasurement
 from sasdata.trend import Trend
 
-from sas.data_references import DataReference, OwnedReference, RemovalAware
+from sas.data_references import DataReference, OwnedReference
 from sas.refactored_plotting.PlotModifiers import PlotModifier
 from sas.tracked_objects import TrackedFit, TrackedPlot
 
@@ -192,14 +192,11 @@ class NewDataManager:
         _send(self.data_added, data)
 
     def remove_data(self, *data: object):
-        """Remove data, along with every holder that can't do without something
-        removed (see `removal_of`). Holders that can do without it stay, and
-        only lose their references to it, after which they are sent
-        `data_changed`. Whatever only the removed objects used is destroyed as
-        well. Nothing is left referencing removed data.
-
-        Removing several objects in one call lets holders judge losing them all
-        at once, e.g. a plot can lose one of its datasets but not both."""
+        """Remove data, along with every holder that requires something removed
+        (see `removal_of`). Holders that don't require it stay, and only lose
+        their references to it, after which they are sent `data_changed`.
+        Whatever only the removed objects used is destroyed as well. Nothing is
+        left referencing removed data."""
         self._assert_owning_thread()
         removed = self._removal([self._node(datum) for datum in data])
         removed_ids = {id(node) for node in removed}
@@ -231,39 +228,21 @@ class NewDataManager:
 
     def removal_of(self, *data: object) -> list[object]:
         """What `remove_data(*data)` would remove: data, and every holder that
-        can't do without something removed, users before the objects they use.
-        A holder can do without targets if none of them is required (see
-        `DataReference.required`), unless it decides for itself (see
-        `RemovalAware`). Holders are asked, but nothing is changed."""
+        requires something removed (see `DataReference.required`), users before
+        the objects they use. Nothing is changed."""
         return [node.data for node in self._removal([self._node(datum) for datum in data])]
-
-    def _survives(self, holder: _Node, lost: list[DataReference]) -> bool:
-        if isinstance(holder.data, RemovalAware):
-            return holder.data.survives_losing(lost)
-        return not any(ref.required for ref in lost)
 
     def _removal(self, nodes: list[_Node]) -> list[_Node]:
         """The nodes removing nodes takes with it (see `removal_of`), users first."""
         removed: dict[int, _Node] = {}
-        to_ask: list[_Node] = []
-
-        def remove(node: _Node):
-            if id(node) not in removed:
-                removed[id(node)] = node
-                to_ask.extend(ref._holder for ref in node.dependents if ref._holder is not self._root)
-
-        for node in nodes:
-            remove(node)
-        # A holder is asked again whenever it loses something more. Since
-        # losing more never saves a holder, this ends with the same result
-        # whatever order the holders are asked in.
-        while to_ask:
-            holder = to_ask.pop(0)
-            if id(holder) in removed:
+        to_remove = list(nodes)
+        while to_remove:
+            node = to_remove.pop(0)
+            if id(node) in removed:
                 continue
-            lost = [ref for ref in holder.references if id(ref._target) in removed]
-            if not self._survives(holder, lost):
-                remove(holder)
+            removed[id(node)] = node
+            to_remove.extend(ref._holder for ref in node.dependents
+                             if ref._holder is not self._root and ref.required)
 
         ordered: list[_Node] = []
         visited: set[int] = set()

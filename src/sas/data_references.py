@@ -20,14 +20,13 @@ what happens to the holder when the target is removed from the explorer:
   required target is removed along with it. One that loses only optional
   targets stays, and just loses those references. By default, borrowed targets
   are required and owned ones optional. The field holding the reference can
-  override this (see `ReferenceField` and `ReferenceList`), and so can the
-  holder, by defining `survives_losing` (see `RemovalAware`).
+  override this (see `ReferenceField` and `ReferenceList`).
 
 This module must not depend on Qt, nor import `sas.data_manager` at runtime
 (`sas.data_manager` imports `sas.tracked_objects`, which imports this module).
 """
 from collections.abc import Iterable, MutableSequence
-from typing import TYPE_CHECKING, Any, Protocol, overload, runtime_checkable
+from typing import TYPE_CHECKING, Any, overload
 
 if TYPE_CHECKING:
     from sas.data_manager import NewDataManager, _Node
@@ -55,9 +54,8 @@ class DataReference[T]:
     @property
     def required(self) -> bool:
         """Whether the holder is removed along with the target, rather than just
-        losing this reference (unless the holder decides otherwise, see
-        `RemovalAware`). Set by the field holding the reference; if it doesn't,
-        borrowed targets are required and owned ones optional."""
+        losing this reference. Set by the field holding the reference; if it
+        doesn't, borrowed targets are required and owned ones optional."""
         if self._required is None:
             return self._required_by_default
         return self._required
@@ -88,24 +86,6 @@ class OwnedReference[T](DataReference[T]):
     __slots__ = ()
 
     _required_by_default = False
-
-
-@runtime_checkable
-class RemovalAware(Protocol):
-    """A holder deciding for itself whether it can do without targets that are
-    being removed. Holders that don't define `survives_losing` are removed if
-    any of the targets they lose is required (see `DataReference.required`)."""
-
-    def survives_losing(self, lost: list[DataReference]) -> bool:
-        """Whether this holder stays when the targets of the lost references
-        are removed. Only those references are released, and the holder is then
-        sent `data_changed`. Returning False removes the holder too.
-
-        This is only a question: it may be asked several times, with more
-        references each time, while working out what a removal takes with it,
-        and also for removals that are only previewed. It must not change
-        anything, and losing more must never turn False back into True."""
-        ...
 
 
 def _set_required(ref: DataReference | None, required: bool | None):

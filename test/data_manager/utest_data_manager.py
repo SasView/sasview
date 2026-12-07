@@ -224,42 +224,30 @@ class RemovalTest:
         assert manager.all_data == [outer, holder]
         assert manager.references_of(outer) == [holder]
 
-    def testHolderDecidesForItself(self, manager):
-        first, second = tracked(manager, "first", "second")
-        plot = Plot()
-        manager.add_data(plot)
-        plot.data.extend(manager.reference(plot, datum) for datum in (first, second))
-
-        manager.remove_data(first)
-        assert manager.is_tracked(plot)
-        assert plot.data.targets == [second]
-        manager.remove_data(second)
-        assert not manager.is_tracked(plot)
-
-    def testHolderJudgesSimultaneousLossesTogether(self, manager):
-        first, second = tracked(manager, "first", "second")
-        plot = Plot()
-        manager.add_data(plot)
-        plot.data.extend(manager.reference(plot, datum) for datum in (first, second))
-
-        assert manager.removal_of(first) == [first]
-        assert manager.removal_of(first, second) == [plot, first, second]
-        manager.remove_data(first, second)
-        assert manager.all_data == []
-
-    def testHolderIsAskedAgainWhenItLosesMore(self, manager):
-        # plot keeps going without datum, but not without middle as well, which needs datum.
+    def testHolderIsRemovedIfItRequiresAnythingRemoved(self, manager):
+        # holder can do without datum, but not without middle, which requires datum.
         datum, middle = tracked(manager, "datum", "middle")
-        plot = Plot()
-        manager.add_data(plot)
-        plot.data.extend(manager.reference(plot, target) for target in (datum, middle))
-        # After plot's reference, so plot is asked about datum first.
+        holder = OptionalHolder()
+        manager.add_data(holder)
+        holder.data = manager.reference(holder, datum)
+        holder.owned = manager.register_owned(holder, Item("owned"))
         manager.reference(middle, datum)
+        manager.reference(holder, middle)
 
-        assert manager.removal_of(datum) == [plot, middle, datum]
+        assert manager.removal_of(datum) == [holder, middle, datum]
         manager.remove_data(datum)
         assert manager.all_data == []
-        assert [len(lost) for lost in plot.asked] == [1, 2, 1, 2]
+
+    def testRemovingSeveralAtOnce(self, manager):
+        first, second, other = tracked(manager, "first", "second", "other")
+        holder = OptionalHolder()
+        manager.add_data(holder)
+        holder.items.extend(manager.reference(holder, datum) for datum in (first, second))
+
+        assert manager.removal_of(first, second) == [first, second]
+        manager.remove_data(first, second)
+        assert manager.all_data == [other, holder]
+        assert holder.items.targets == []
 
     def testRemovalOfChangesNothing(self, manager, events):
         holder, datum = tracked(manager, "holder", "datum")
@@ -471,16 +459,6 @@ class OptionalHolder:
     items: ReferenceList[Item] = field(default_factory=partial(ReferenceList, required=False))
     owned: OwnedReference[Item] | None = ReferenceField(required=True)
 
-
-@dataclass(eq=False)
-class Plot:
-    """A holder that keeps going as long as it has some data left."""
-    data: ReferenceList[Item] = field(default_factory=ReferenceList)
-    asked: list[list[DataReference]] = field(default_factory=list)
-
-    def survives_losing(self, lost: list[DataReference]) -> bool:
-        self.asked.append(lost)
-        return any(ref and not any(ref is gone for gone in lost) for ref in self.data)
 
 
 class OwnershipTest:
