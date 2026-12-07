@@ -160,8 +160,9 @@ class PlotWindow(QTabWidget):
         axis.set_ylabel(axis_label(data.ordinate))
         axis.set_yscale("log")
         axis.set_xscale("log")
-        if fit:
-            axis.plot(fit.fit.abscissae.axes[0].value, fit.fit.ordinate.value)
+        if fit and fit.curve:
+            curve = fit.curve.get()
+            axis.plot(curve.abscissae.axes[0].value, curve.ordinate.value)
         for modifier in self.plot_object.modifiers:
             modifier.get().modify_axes(axis)
 

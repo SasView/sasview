@@ -7,7 +7,7 @@ from sas.data_explorer_filter_button import FILTER_TYPES
 from sas.data_manager import NewDataManager
 from sas.refactored import Perspective, number_perspective
 from sas.refactored_data_explorer import NewDataExplorer
-from sas.tracked_objects import TrackedPlot
+from sas.tracked_objects import FitModelParameters, TrackedFit, TrackedPlot
 
 
 class Sample:
@@ -75,6 +75,19 @@ def add_plot(manager: NewDataManager, perspective: Perspective, sample: Sample) 
     perspective.addPlot(plot)
     plot.data = manager.reference(plot, sample)
     return plot
+
+
+def add_fit_plot(manager: NewDataManager, perspective: Perspective,
+                 sample: Sample) -> tuple[TrackedPlot, TrackedFit, Sample]:
+    """A plot of sample with a fit to it, the way the Inversion perspective makes them."""
+    plot = add_plot(manager, perspective, sample)
+    fit = TrackedFit(FitModelParameters())
+    plot.fit = manager.reference_new(plot, fit)
+    curve = Sample("curve")
+    fit.curve = manager.reference_new(fit, curve)
+    fit.data = manager.reference(fit, sample)
+    manager.notify_changed(fit)
+    return plot, fit, curve
 
 
 class PerspectiveTest:
@@ -163,6 +176,28 @@ class PerspectiveTest:
         assert plot.modifiers.targets == []
         assert perspective.associatedPlots == [plot]
 
+    def testRemovingFitCurveRemovesFitButKeepsPlot(self, qapp, manager):
+        (sample,) = load(manager, "sample")
+        perspective = open_perspective(manager)
+        plot, fit, curve = add_fit_plot(manager, perspective, sample)
+
+        assert manager.removal_of(curve) == [fit, curve]
+        manager.remove_data(curve)
+        assert not manager.is_tracked(fit)
+        assert not plot.fit
+        assert perspective.associatedPlots == [plot]
+
+    def testRemovingFittedDataRemovesFitAndPlot(self, qapp, manager):
+        (sample,) = load(manager, "sample")
+        perspective = open_perspective(manager)
+        plot, fit, curve = add_fit_plot(manager, perspective, sample)
+
+        manager.remove_data(sample)
+        assert not any(manager.is_tracked(obj) for obj in (plot, fit, curve))
+        # It was never sent the data, it only showed the plot.
+        assert manager.all_data == [perspective]
+        assert perspective.associatedPlots == []
+
     def testClearPlotsDestroysThem(self, qapp, manager):
         (sample,) = load(manager, "sample")
         perspective = open_perspective(manager)
@@ -245,6 +280,17 @@ class ExplorerTreeTest:
             assert not part.font(0).italic() and not part.toolTip(0)
         (top_level,) = [item for item in items_showing(explorer, sample) if item.parent() is None]
         assert not top_level.font(0).italic()
+
+    def testFitShowsCurveAsPartAndDataAsBorrowed(self, explorer, manager):
+        (sample,) = load(manager, "sample")
+        perspective = open_perspective(manager)
+        _, fit, curve = add_fit_plot(manager, perspective, sample)
+
+        (fit_item,) = items_showing(explorer, fit)
+        assert fit_item.text(0) == "Fit of sample"
+        assert children_of(fit_item) == [curve, sample]
+        assert not fit_item.child(0).font(0).italic()
+        assert fit_item.child(1).font(0).italic()
 
     def testNameFollowsReferencesOnceFilledIn(self, explorer, manager):
         (sample,) = load(manager, "sample")

@@ -357,8 +357,9 @@ class InversionWidget(Perspective, Ui_PrInversion):
         plot = TrackedPlot()
         self.addPlot(plot)
         plot.data = self._data_manager.reference(plot, measurement)
-        tracked_fit = TrackedFit(fit_parameters, fit_data)
+        tracked_fit = TrackedFit(fit_parameters)
         plot.fit = self._data_manager.reference_new(plot, tracked_fit)
+        tracked_fit.curve = self._data_manager.reference_new(tracked_fit, fit_data)
         tracked_fit.data = self._data_manager.reference(tracked_fit, measurement)
         self.showPlotsEvent.emit()
 

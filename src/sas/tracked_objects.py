@@ -26,10 +26,13 @@ class FitModelParameters(ABC):
 # values are still different items in the explorer.
 @dataclass(eq=False)
 class TrackedFit:
-    """The result of fitting a model to data (or a theory, without data)."""
+    """The result of fitting a model to data (or a theory, without data).
+
+    Fill in its curve with `reference_new` once the fit is tracked."""
     model_parameters: FitModelParameters
-    # The fitted curve, owned by this object.
-    fit: SasMeasurement
+    # The fitted curve, part of this fit. Unlike most owned targets it is
+    # required: a fit without its curve is meaningless.
+    curve: DataReference[SasMeasurement] | None = ReferenceField(required=True)
     data: DataReference[SasData] | None = ReferenceField()
 
     @property
