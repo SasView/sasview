@@ -177,6 +177,8 @@ class Perspective(QDialog):
             handler = self.handler_for(datum)
             assert handler is not None, "checkCanAccept only lets accepted data through"
             handler(datum)
+        # What this perspective accepts has changed, now that the references are stored.
+        self._data_manager.notify_changed(self)
 
     def addPlot(self, plot: TrackedPlot):
         """Show a new plot as one of this perspective's plots. The plot belongs

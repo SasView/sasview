@@ -118,6 +118,7 @@ class NewDataExplorer(QWidget):
         self._data_manager.data_destroyed.connect(self.onDataDestroyed)
         self._data_manager.reference_added.connect(self.onTrackingChanged)
         self._data_manager.reference_removed.connect(self.onTrackingChanged)
+        self._data_manager.data_changed.connect(self.onTrackingChanged)
         self.tree_view.itemSelectionChanged.connect(self.onSelectionChanged)
 
         self.layout.addLayout(self.add_data_row)

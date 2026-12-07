@@ -70,6 +70,7 @@ class DataExplorerTree(QTreeWidget):
         self._data_manager.data_removed.connect(self.removeFromTable)
         self._data_manager.reference_added.connect(self.addReference)
         self._data_manager.reference_removed.connect(self.removeReference)
+        self._data_manager.data_changed.connect(self.onDataChanged)
         _ = self.view_data_activated.connect(self.showViewData)
 
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -190,6 +191,10 @@ class DataExplorerTree(QTreeWidget):
                 return False
             item = item.parent()
         return True
+
+    def onDataChanged(self, datum: TrackedData):
+        # Names depend on references, which holders only store after reference_added (e.g. "Plot of ...").
+        self.updateNames()
 
     def updateNames(self):
         """Refresh the names of all data items."""

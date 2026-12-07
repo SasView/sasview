@@ -197,7 +197,11 @@ class NewDataManager:
 
     def reference[U](self, holder: object, target: U) -> DataReference[U]:
         """A new reference through which holder uses target. Both must already
-        be tracked."""
+        be tracked.
+
+        reference_added is sent before holder has stored the reference, so
+        call `notify_changed(holder)` once holder is filled in, for anything
+        showing it to catch up (e.g. its name in the explorer)."""
         self._assert_owning_thread()
         holder_node = self._node(holder)
         target_node = self._node(target)
