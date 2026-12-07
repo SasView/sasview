@@ -14,16 +14,31 @@ angstroms = symbol_lookup["Ang"]
 
 
 class NewFittingModel:
-    _data: SasMeasurement
-    _raw_model: KernelModel
+    _data: SasMeasurement | None
+    _raw_model: KernelModel | None
     _params: list[Parameter]
 
-    def __init__(self, data: SasMeasurement, model_to_use: KernelModel):
+    def __init__(self, data: SasMeasurement | None, model_to_use: KernelModel | None):
         self._data = data
         self._raw_model = model_to_use
         # TODO: Init with default parameters for `_raw_model`. Need to fetch
         # this from somewhere.
         self._params = []
+
+    @property
+    def is_theory(self) -> bool:
+        return self._data is None
+
+    # Note that both `data`, and `model` are both immutable. If either changes,
+    # a new instance of this class should be created. Both of them *should not*
+    # be reassigned.
+    @property
+    def data(self) -> SasMeasurement | None:
+        return self._data
+
+    @property
+    def model(self) -> KernelModel | None:
+        return self._raw_model
 
     def set_parameter(self, param_name: str, new_value: Quantity):
         for p in self._params:
