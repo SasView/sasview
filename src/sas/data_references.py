@@ -82,9 +82,10 @@ class ReferenceField:
 
     def __set__(self, instance: object, value: DataReference | None):
         old = getattr(instance, self._attribute, None)
-        setattr(instance, self._attribute, value)
+        # Released first, so the attribute is unchanged if releasing fails.
         if old is not None and old is not value:
             old.release()
+        setattr(instance, self._attribute, value)
 
 
 class ReferenceList[T](MutableSequence[DataReference[T]]):
@@ -103,11 +104,15 @@ class ReferenceList[T](MutableSequence[DataReference[T]]):
         """Release all the references, leaving the list empty."""
         self.clear()
 
-    def _releaseDropped(self, dropped: Iterable[DataReference[T]]):
-        for ref in dropped:
-            # The same reference may still be in the list at another index.
-            if not any(ref is kept for kept in self._references):
+    def _replace(self, references: list[DataReference[T]]):
+        """Make references the contents of the list, releasing the references
+        it no longer contains. They are released first, so the list is
+        unchanged if releasing fails."""
+        for ref in self._references:
+            # The same reference may also be in the list at another index.
+            if not any(ref is kept for kept in references):
                 ref.release()
+        self._references = references
 
     def __len__(self) -> int:
         return len(self._references)
@@ -120,14 +125,17 @@ class ReferenceList[T](MutableSequence[DataReference[T]]):
         return self._references[index]
 
     def __setitem__(self, index: Any, value: Any):
-        old = self._references[index]
-        self._references[index] = value
-        self._releaseDropped(old if isinstance(index, slice) else [old])
+        references = list(self._references)
+        references[index] = value
+        self._replace(references)
 
     def __delitem__(self, index: int | slice):
-        old = self._references[index]
-        del self._references[index]
-        self._releaseDropped(old if isinstance(index, slice) else [old])
+        references = list(self._references)
+        del references[index]
+        self._replace(references)
+
+    def clear(self):
+        self._replace([])
 
     def insert(self, index: int, value: DataReference[T]):
         self._references.insert(index, value)

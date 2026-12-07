@@ -21,11 +21,14 @@ explorer, are kept as plain fields rather than references.
 This module must not depend on Qt. The GUI integrates with the data manager by
 connecting receivers to its signals (see `NewDataManager`).
 
-The data manager is not thread safe. It must only be modified from one thread
-(in practice the GUI thread), since receivers run synchronously on the thread
-that modified it.
+The data manager is not thread safe. It must only be modified from the thread
+that created it (in practice the GUI thread), since receivers run synchronously
+on the thread that modified it, and would otherwise update widgets from another
+thread. This is asserted on every modification. Work finishing in a worker
+thread must hand its results to the GUI thread first, e.g. through a Qt signal.
 """
 import logging
+import threading
 from typing import TypeVar
 
 from blinker import Signal
@@ -96,6 +99,8 @@ class NewDataManager:
         # Keyed by id, since tracked objects aren't necessarily hashable. The
         # nodes keep the objects alive, so ids can't be reused while tracked.
         self._nodes: dict[int, _Node] = {}
+        # The only thread allowed to modify the data manager.
+        self._thread_id = threading.get_ident()
 
         # Per instance rather than blinker's global named signals, so separate
         # data managers (e.g. in tests) don't share receivers.
@@ -107,6 +112,11 @@ class NewDataManager:
         self.data_changed = Signal()
 
     # Internals
+
+    def _assert_owning_thread(self):
+        assert threading.get_ident() == self._thread_id, (
+            "The data manager was modified from a thread other than the one that created it (the GUI thread). "
+            "Pass the results to the GUI thread first, e.g. through a Qt signal.")
 
     def _node(self, data: object) -> _Node:
         node = self._nodes.get(id(data))
@@ -144,6 +154,7 @@ class NewDataManager:
         return next((ref for ref in node.dependents if ref._holder is self._root), None)
 
     def _release(self, ref: DataReference):
+        self._assert_owning_thread()
         self._unlink(ref)
         if ref._holder is self._root:
             _send(self.data_removed, ref._target.data)
@@ -164,6 +175,7 @@ class NewDataManager:
     def add_data(self, data: object):
         """Add data to the top level of the explorer, tracking it if it isn't
         already."""
+        self._assert_owning_thread()
         node = self._nodes.get(id(data))
         if node is None:
             node = self._nodes[id(data)] = _Node(data)
@@ -175,6 +187,7 @@ class NewDataManager:
     def remove_data(self, data: object):
         """Remove data from the top level of the explorer. It is destroyed once
         nothing else references it."""
+        self._assert_owning_thread()
         node = self._node(data)
         root_reference = self._root_reference(node)
         if root_reference is not None:
@@ -185,6 +198,7 @@ class NewDataManager:
     def reference[U](self, holder: object, target: U) -> DataReference[U]:
         """A new reference through which holder uses target. Both must already
         be tracked."""
+        self._assert_owning_thread()
         holder_node = self._node(holder)
         target_node = self._node(target)
         # A cycle would keep its members alive forever.
@@ -199,6 +213,7 @@ class NewDataManager:
         holder uses it. Unlike `add_data`, target isn't added to the top level
         of the explorer, so it is destroyed along with its last holder. holder
         must already be tracked, and target must not be."""
+        self._assert_owning_thread()
         if self.is_tracked(target):
             raise ValueError(f"{target!r} is already tracked by the data manager.")
         self._node(holder)
@@ -207,6 +222,7 @@ class NewDataManager:
 
     def notify_changed(self, data: object):
         """Tell everything displaying data that it should be updated."""
+        self._assert_owning_thread()
         _send(self.data_changed, data)
 
     def register_trend(self, trend: Trend):
