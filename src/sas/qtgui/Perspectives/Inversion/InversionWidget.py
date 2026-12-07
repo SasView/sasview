@@ -19,7 +19,7 @@ from sas.qtgui.Utilities.GridPanel import BatchInversionOutputPanel
 from sas.qtgui.Utilities.GuiUtils import (
     DoubleValidator,
 )
-from sas.refactored import Perspective
+from sas.refactored import DataFormat, DataHandler, Perspective
 from sas.sascalc.pr.invertor import Invertor
 from sas.tracked_objects import FitModelParameters, TrackedFit, TrackedPlot
 
@@ -145,8 +145,8 @@ class InversionWidget(Perspective, Ui_PrInversion):
 
     @property
     @override
-    def supported_data(self) -> set[type[TrackedData]]:
-        return {SasMeasurement}
+    def accepted_data(self) -> list[tuple[DataFormat, DataHandler]]:
+        return [(SasMeasurement, self.onSasMeasurement)]
 
     @property
     @override
@@ -224,8 +224,7 @@ class InversionWidget(Perspective, Ui_PrInversion):
     def q_min(self) -> float:
         return self.currentResult.calculator.q_min
 
-    @override
-    def newData(self):
+    def onSasMeasurement(self, datum: TrackedData):
         # FIXME: This mutates the data even for other perspectives.
         self.currentResult.logic.add_errors()
         qmin, qmax = self.currentResult.logic.computeDataRange()

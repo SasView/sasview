@@ -1,5 +1,6 @@
 import logging
 from abc import abstractmethod
+from collections.abc import Callable
 
 # This is ugly but necessary to avoid a cyclic dependency
 from typing import TYPE_CHECKING, cast
@@ -7,12 +8,42 @@ from typing import TYPE_CHECKING, cast
 from PySide6.QtWidgets import QDialog, QWidget
 
 from sasdata.data import SasData, SasMeasurement
+from sasdata.dataset_types import DatasetType
 
 from sas.tracked_objects import TrackedPlot
 
 if TYPE_CHECKING:
     from sas.data_manager import DataReference, TrackedData
     from sas.data_manager import NewDataManager as DataManager
+
+# What a perspective can accept, written in one of two ways:
+#   - A DatasetType *instance*, e.g. one_dim: only SasData whose dataset_type is
+#     exactly that. Use this to accept some kinds of SasData but not others.
+#   - A class, e.g. SasData or Trend: any instance of that class.
+DataFormat = DatasetType | type
+
+# Called with the datum once it has been sent to the perspective.
+DataHandler = Callable[["TrackedData"], None]
+
+
+def matches_format(datum: "TrackedData", data_format: DataFormat) -> bool:
+    """Whether datum is of the given data format (see DataFormat)."""
+    if isinstance(data_format, DatasetType):
+        # The format is a dataset type like one_dim, so only SasData can match,
+        # and only if it is that type of dataset.
+        return isinstance(datum, SasData) and datum.dataset_type == data_format
+    # Otherwise the format is a class, so any instance of it (or of a subclass) matches.
+    return isinstance(datum, data_format)
+
+
+def _unique(data: list["TrackedData"]) -> list["TrackedData"]:
+    """Drop repeats by identity. The same datum can be selected twice in the
+    tree, e.g. at the top level and again under a trend."""
+    unique: list["TrackedData"] = []
+    for datum in data:
+        if not any(datum is seen for seen in unique):
+            unique.append(datum)
+    return unique
 
 # TODO: None of these classes belong in here. This is a temporary location of
 # them so I can sketch out what they should look like.
@@ -41,8 +72,25 @@ class Perspective(QDialog):
 
     @property
     @abstractmethod
-    def supported_data(self) -> set[type["TrackedData"]]:
-        """The types of data that can be sent to the perspective"""
+    def accepted_data(self) -> list[tuple[DataFormat, DataHandler]]:
+        """Master list of the data formats this perspective accepts, each paired
+        with the handler that is called when data of that format is sent to it.
+        The first matching entry wins."""
+
+    def handler_for(self, datum: "TrackedData") -> DataHandler | None:
+        for data_format, handler in self.accepted_data:
+            if matches_format(datum, data_format):
+                return handler
+        return None
+
+    def accepts(self, datum: "TrackedData") -> bool:
+        return self.handler_for(datum) is not None
+
+    def rejection_reason(self, datum: "TrackedData") -> str | None:
+        """Why this datum can't be used even though its format is accepted, or
+        None if it can. Unlike accepts(), this is only checked when data is
+        actually sent, so Send stays enabled and the user is told the reason."""
+        return None
 
     @property
     @abstractmethod
@@ -79,26 +127,55 @@ class Perspective(QDialog):
             self._data_manager.remove_data(self)
         logging.info(f'Perspective {self.title} done.')
 
-    # TODO: Maybe we want to pass the new association. I was thinking that
-    # perhaps the perspective will need to do a full update, and then this won't
-    # be relevant.
-    @abstractmethod
-    def newAssocation(self):
-        pass
+    def _rejectionReason(self, data: list["TrackedData"]) -> str | None:
+        existing = self.associatedData
+        if not self.supports_multiple_data and len(existing) + len(data) > 1:
+            return f"{self.title} doesn't support multiple data being sent to it."
+        for datum in data:
+            if not self._data_manager.is_tracked(datum):
+                return "This data is no longer loaded."
+            if not self.accepts(datum):
+                return f"{self.title} does not support this data."
+            if any(existing_datum is datum for existing_datum in existing):
+                return f"This data has already been sent to {self.formatName}."
+        return None
 
-    @abstractmethod
-    def newData(self):
-        pass
+    def canAccept(self, data: "TrackedData | list[TrackedData]") -> bool:
+        """Whether all of the given data can be sent to this perspective in one go."""
+        if not isinstance(data, list):
+            data = [data]
+        data = _unique(data)
+        return len(data) > 0 and self._rejectionReason(data) is None
 
-    def acceptData(self, datum: "TrackedData"):
-        """Send datum to this perspective. Raises a ValueError if it can't
-        accept it (see `checkCanAccept`)."""
-        self.checkCanAccept(datum)
-        self._data_references.append(self._data_manager.reference(self, datum))
-        if isinstance(datum, SasData):
-            self.newData()
-        else:
-            self.newAssocation()
+    def checkCanAccept(self, data: "TrackedData | list[TrackedData]"):
+        """Raise a ValueError if the given data can't all be sent to this
+        perspective in one go."""
+        if not isinstance(data, list):
+            data = [data]
+        reason = self._rejectionReason(_unique(data))
+        if reason is not None:
+            raise ValueError(reason)
+        # Checked only here, not in canAccept, so Send stays enabled and the user gets told why.
+        for datum in data:
+            reason = self.rejection_reason(datum)
+            if reason is not None:
+                raise ValueError(reason)
+
+    def acceptData(self, data: "TrackedData | list[TrackedData]"):
+        """Send all of the given data to this perspective, or none of it. Raises
+        a ValueError if it can't all be accepted (see `checkCanAccept`), before
+        anything is sent. Each datum is then passed to its handler (see
+        `accepted_data`)."""
+        if not isinstance(data, list):
+            data = [data]
+        data = _unique(data)
+        self.checkCanAccept(data)
+        for datum in data:
+            self._data_references.append(self._data_manager.reference(self, datum))
+        for datum in data:
+            handler = self.handler_for(datum)
+            assert handler is not None, "checkCanAccept only lets accepted data through"
+            handler(datum)
 
     def addPlot(self, plot: TrackedPlot):
         """Show plot as one of this perspective's plots."""
@@ -110,7 +187,7 @@ class Perspective(QDialog):
         return [ref.get() for ref in self._data_references if ref]
 
     def _singleAssociatedItemOfType(self, expected_type: type) -> "TrackedData | None":
-        if self.supported_data != {expected_type} or self.supports_multiple_data:
+        if [data_format for data_format, _ in self.accepted_data] != [expected_type] or self.supports_multiple_data:
             raise ValueError(f"This property can only be used if the perspective only accepts one {expected_type.__name__} object.")
         if len(self.associatedData) == 0:
             return None
@@ -123,13 +200,6 @@ class Perspective(QDialog):
     @property
     def associatedSasMeasurement(self) -> SasMeasurement | None:
         return cast(SasMeasurement | None, self._singleAssociatedItemOfType(SasMeasurement))
-
-    def checkCanAccept(self, datum: object):
-        """Raise a ValueError if datum can't be sent to this perspective."""
-        if not any(isinstance(datum, supported_type) for supported_type in self.supported_data):
-            raise ValueError(f"{self.title} does not support this data.")
-        if not self.supports_multiple_data and len(self.associatedData) > 0:
-            raise ValueError(f"{self.title} doesn't support multiple data being sent to it.")
 
     @property
     def associatedPlots(self) -> list[TrackedPlot]:

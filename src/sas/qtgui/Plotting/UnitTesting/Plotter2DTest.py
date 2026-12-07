@@ -129,7 +129,7 @@ class Plotter2DTest:
 
     @pytest.mark.xfail(reason="Plotting refactor required")
     def testOnColorMap(self, plotter, mocker):
-        ''' Respond to the color map event '''
+        """Respond to the color map event"""
         plotter.plot()
         plotter.show()
 

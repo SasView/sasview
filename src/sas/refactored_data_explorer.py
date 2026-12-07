@@ -1,28 +1,28 @@
-
-
 import logging
-from os.path import basename
+import os.path
+from collections.abc import Iterator
 
-from PySide6.QtCore import Signal, Slot
+from PySide6.QtCore import Qt, Signal, Slot
+from PySide6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDragMoveEvent, QDropEvent
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QHBoxLayout,
-    QLabel,
     QMessageBox,
     QPushButton,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from sasdata.data import SasData
-from sasdata.data_io.importers.import_ascii import load_data as load_advanced_ascii_data
-from sasdata.data_io.importers.import_ascii import load_data_default_params as load_ascii_data
-from sasdata.data_io.importers.import_hdf5 import load_data as load_hdf5_data
-from sasdata.data_io.importers.import_xml import load_data as load_xml_data
+from sasdata.data_io.importer import Importer
+from sasdata.data_io.importers import AsciiImporter
 
 from sas.ascii_dialog.dialog import AsciiDialog
-from sas.data_explorer_error_message import DataExplorerErrorMessage
+from sas.data_explorer_drop_hint import DropHint
+from sas.data_explorer_error_message import DataExplorerRemoveMessage
+from sas.data_explorer_filter_button import DataExplorerFilterButton
 from sas.data_explorer_tree import DataExplorerTree
 from sas.data_manager import NewDataManager as DataManager
 from sas.dummy_perspective import DummyPerspective
@@ -51,6 +51,7 @@ class NewDataExplorer(QWidget):
     def __init__(self, data_manager: DataManager, parent: QWidget | None = ...) -> None:
         super().__init__(parent)
         self._data_manager = data_manager
+        self.setAcceptDrops(True)
 
         self.layout = QVBoxLayout(self)
 
@@ -68,22 +69,28 @@ class NewDataExplorer(QWidget):
             self.add_perspective_button.addItem(p)
         self.add_perspective_button.currentTextChanged.connect(self.add_perspective)
 
+        self.filter_button = DataExplorerFilterButton(self)
+
         self.add_data_row.addWidget(self.load_data_row)
         self.add_data_row.addWidget(self.add_perspective_button)
-
-        self.filter_label = QLabel("Filters")
-
-        self.filter_row = QHBoxLayout()
-        filter_names = ["Data", "Perspective", "Theory", "Plot"]
-        self.filter_buttons: dict[str, QPushButton] = {name: QPushButton(name, self) for name in filter_names}
-        for widget in self.filter_buttons.values():
-            widget.setCheckable(True)
-            self.filter_row.addWidget(widget)
+        self.add_data_row.addWidget(self.filter_button)
 
         # TODO: I suspect this may end up being a separate widget. For now, just
         # use an empty tree view.
         self.tree_view = DataExplorerTree(self._data_manager, self)
         self.tree_view.current_datum_removed.connect(self.onRemove)
+        self.tree_view.load_requested.connect(self.onLoadFile)
+
+        # While the tree is empty, show a hint that files can be loaded or dropped.
+        self.drop_hint = DropHint(self)
+        self.drop_hint.load_requested.connect(self.onLoadFile)
+        self.tree_stack = QStackedWidget(self)
+        self.tree_stack.addWidget(self.drop_hint)
+        self.tree_stack.addWidget(self.tree_view)
+        self.tree_view.model().rowsInserted.connect(self.updateDropHint)
+        self.tree_view.model().rowsRemoved.connect(self.updateDropHint)
+        self.tree_view.model().modelReset.connect(self.updateDropHint)
+        self.filter_button.filters_changed.connect(self.tree_view.setShownTypes)
 
         # TODO: Is there a better name for this?
         self.final_row = QHBoxLayout()
@@ -94,15 +101,33 @@ class NewDataExplorer(QWidget):
         self.plot_button = QPushButton("Plot", self)
         self.plot_button.setToolTip("Plot the selected data.")
         self.plot_button.clicked.connect(self.onPlot)
+        self.send_button = QPushButton("Send", self)
+        self.send_button.setEnabled(False)
+        self.send_button.clicked.connect(self.onSend)
 
         self.final_row.addWidget(self.remove_button)
         self.final_row.addWidget(self.plot_button)
+        self.final_row.addWidget(self.send_button)
+
+        # Perspectives in order of most recent use; the last one is where Send
+        # goes. Kept as a list so closing the target falls back to the previous one.
+        self._recent_perspectives: list[Perspective] = []
+        # Connected after the tree's own callbacks, so the tree is up to date when the Send state is refreshed.
+        self._data_manager.data_added.connect(self.onDataAdded)
+        self._data_manager.data_removed.connect(lambda datum: self.refreshSendState())
+        self._data_manager.data_destroyed.connect(self.onDataDestroyed)
+        self._data_manager.reference_added.connect(lambda holder, target: self.refreshSendState())
+        self._data_manager.reference_removed.connect(lambda holder, target: self.refreshSendState())
+        self.tree_view.itemSelectionChanged.connect(self.onSelectionChanged)
 
         self.layout.addLayout(self.add_data_row)
-        self.layout.addWidget(self.filter_label)
-        self.layout.addLayout(self.filter_row)
-        self.layout.addWidget(self.tree_view)
+        self.layout.addWidget(self.tree_stack)
         self.layout.addLayout(self.final_row)
+
+    @Slot()
+    def updateDropHint(self):
+        empty = self.tree_view.dataItemCount() == 0
+        self.tree_stack.setCurrentWidget(self.drop_hint if empty else self.tree_view)
 
     @Slot()
     def add_perspective(self):
@@ -121,6 +146,55 @@ class NewDataExplorer(QWidget):
         logging.info(to_add)
         self.add_perspective_button.setCurrentIndex(0)
 
+    @property
+    def targetPerspective(self) -> Perspective | None:
+        return self._recent_perspectives[-1] if self._recent_perspectives else None
+
+    def setTargetPerspective(self, perspective: Perspective):
+        # moves the target perspective to the end of the list
+        self._recent_perspectives = [p for p in self._recent_perspectives if p is not perspective]
+        self._recent_perspectives.append(perspective)
+        self.refreshSendState()
+
+    def onDataAdded(self, datum: object):
+        if isinstance(datum, Perspective):
+            self.setTargetPerspective(datum)
+        else:
+            self.refreshSendState()
+
+    def onDataDestroyed(self, datum: object):
+        # Only perspectives can be Send targets.
+        if isinstance(datum, Perspective):
+            self._recent_perspectives = [p for p in self._recent_perspectives if p is not datum]
+            self.refreshSendState()
+
+    @Slot()
+    def onSelectionChanged(self):
+        selected = self.tree_view.currentTrackedData
+        if len(selected) == 1 and isinstance(selected[0], Perspective):
+            self.setTargetPerspective(selected[0])
+        else:
+            self.refreshSendState()
+
+    @Slot()
+    def refreshSendState(self):
+        target = self.targetPerspective
+        self.tree_view.dimUnaccepted(target)
+        if target is None:
+            self.send_button.setEnabled(False)
+            self.send_button.setToolTip("Open a perspective to send data to it")
+            return
+        self.send_button.setToolTip(f"Send the selected data to {target.formatName}")
+        # Mixed selections are rejected outright: everything selected must be accepted.
+        self.send_button.setEnabled(target.canAccept(self.tree_view.currentTrackedData))
+
+    @Slot()
+    def onSend(self):
+        target = self.targetPerspective
+        if target is None:
+            return
+        self.tree_view.sendToPerspective(target, self.tree_view.currentTrackedData)
+
     @Slot()
     def onRemove(self):
         items_to_remove = self.tree_view.currentTrackedData
@@ -134,7 +208,7 @@ class NewDataExplorer(QWidget):
             except ValueError as err:
                 errors.append(err)
         if len(errors) > 0:
-            box = DataExplorerErrorMessage(self, errors)
+            box = DataExplorerRemoveMessage(self, errors)
             box.show()
 
     @Slot()
@@ -152,46 +226,104 @@ class NewDataExplorer(QWidget):
 
     @Slot()
     def onLoadFile(self):
-        # TODO: Probably want to add filters.
         filenames, _ = QFileDialog.getOpenFileNames(
             self,
             "Open Data File",
         )
-        if len(filenames) == 0:
+        self.loadPaths(filenames)
+
+    @Slot()
+    def onLoadFolder(self):
+        folder = QFileDialog.getExistingDirectory(self, "Open Data Folder")
+        if folder:
+            self.loadPaths([folder])
+
+    def loadPaths(self, paths: list[str]):
+        """Load files and folders into the data manager. Anything that can't be
+        loaded is reported together at the end."""
+        if len(paths) == 0:
             return
-        for filename in filenames:
-            # FIXME: This would probably break if there isn't an extension.
+        clean_paths = self._get_files_from_directories(paths)
+        measurements, failures = Importer().import_data(clean_paths)
+        for measurement in measurements:
+            self._data_manager.add_data(measurement)
 
-            # TODO: The logic for deciding which reader to use is temporary. It
-            # won't work for all file extensions, and ultimately this logic probably
-            # needs to be moved in sasdata.
-            file_extension = filename.split(".")[-1].lower()
-            match file_extension:
-                case "xml":
-                    loaded_data = load_xml_data(filename)
-                case "h5" | "hdf":
-                    loaded_data = load_hdf5_data(filename)
-                case "txt" | "csv":
-                    data_list = load_ascii_data(filename)
-                    # Since we're only giving the load function one filename, we can
-                    # assume only one data object is being loaded.
-                    loaded_data = dict([(basename(filename), data_list[0])])
-                case _:
-                    QMessageBox.critical(
-                        self,
-                        "Data Loading Error",
-                        f"Error loading {filename}. Extension not recognised.",
-                    )
-                    return
+        if failures:
+            message = "The following files could not be loaded:"
+            QMessageBox.critical(self, "Data Loading Error", f"{message}\n\n" + "\n".join(failures))
+            logging.warning(f"{message} " + "; ".join(failures))
 
-            for _, datum in loaded_data.items():
-                self._data_manager.add_data(datum)
+    @staticmethod
+    def _get_files_from_directories(paths):
+        new_paths = []
+        for path in paths:
+            if os.path.isdir(path):
+                with os.scandir(path) as entries:
+                    new_paths.extend(
+                        sorted(entry.path for entry in entries if entry.is_file() and not entry.name.startswith(".")))
+            elif os.path.isfile(path):
+                new_paths.append(path)
+        return new_paths
+
+    @staticmethod
+    def _droppedPaths(event: QDragEnterEvent | QDragMoveEvent | QDropEvent) -> Iterator[str]:
+        """Local files and folders in a drag. Nothing is checked or opened here;
+        whatever the user drops is attempted, and problems are reported on load."""
+        for url in event.mimeData().urls():
+            if path := url.toLocalFile():
+                yield path
+
+    @classmethod
+    def _hasDroppablePaths(cls, event: QDragEnterEvent | QDragMoveEvent) -> bool:
+        return any(cls._droppedPaths(event))
+
+    def dragEnterEvent(self, event: QDragEnterEvent):
+        # Accept any drag carrying local files or folders. Only drags without
+        # any (e.g. text or web links) show the drop isn't allowed.
+        if self._hasDroppablePaths(event):
+            event.setDropAction(Qt.DropAction.CopyAction)
+            event.accept()
+            self._setDropActive(True)
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event: QDragMoveEvent):
+        if self._hasDroppablePaths(event):
+            event.setDropAction(Qt.DropAction.CopyAction)
+            event.accept()
+        else:
+            event.ignore()
+
+    def _setDropActive(self, active: bool):
+        self.drop_hint.setActive(active)
+        self.tree_view.setDropActive(active)
+
+    def dragLeaveEvent(self, event: QDragLeaveEvent):
+        self._setDropActive(False)
+
+    def dropEvent(self, event: QDropEvent):
+        self._setDropActive(False)
+        filenames = list(self._droppedPaths(event))
+        if not filenames:
+            event.ignore()
+            return
+        event.setDropAction(Qt.DropAction.CopyAction)
+        event.accept()
+        self.loadPaths(filenames)
 
     @Slot()
     def onAdvancedLoad(self):
         dialog = AsciiDialog()
         status = dialog.exec()
         if status == 1:
-            loaded = load_advanced_ascii_data(dialog.params)
-            for datum in loaded:
+            try:
+                loaded = AsciiImporter(params=dialog.params).load_data()
+            except Exception as err:
+                # A number of errors can be thrown here, a few examples include:
+                #    TypeError: thrown when the ascii loader doesn't recognize the file
+                #    FileNotFoundError: the file wasn't accessible
+                #    ValueError: Unlikely, but could happen during loading on float() conversion
+                logging.error(err)
+                loaded = {}
+            for datum in loaded.values():
                 self._data_manager.add_data(datum)

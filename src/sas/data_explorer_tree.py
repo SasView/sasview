@@ -1,14 +1,17 @@
 import logging
+from collections.abc import Iterator
 from typing import TYPE_CHECKING, cast
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QCursor
-from PySide6.QtWidgets import QAbstractItemView, QDialog, QTreeWidget, QTreeWidgetItem, QTreeWidgetItemIterator, QWidget
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QCursor, QPalette
+from PySide6.QtWidgets import QAbstractItemView, QDialog, QTreeWidget, QTreeWidgetItem, QWidget
 
 from sasdata.data import SasData
 from sasdata.trend import NamedTrend, Trend
 
+from sas.data_explorer_drop_hint import AddDataRow
 from sas.data_explorer_error_message import DataExplorerErrorMessage
+from sas.data_explorer_filter_button import FILTER_TYPES
 from sas.data_explorer_menu import DataExplorerMenu, DataExplorerMenuAction
 from sas.data_manager import NewDataManager as DataManager
 from sas.data_manager import TrackedData
@@ -41,9 +44,22 @@ def tracked_data_name(data: TrackedData) -> str:
         return data.formatName
 
 
+def tracked_data_type(data: TrackedData) -> str:
+    """The filter key (see FILTER_TYPES) for the kind of item this is."""
+    if isinstance(data, Perspective):
+        return "Perspective"
+    if isinstance(data, Trend):
+        return "Trend"
+    if isinstance(data, TrackedPlot):
+        return "Plot"
+    # TODO: Theories aren't tracked yet; classify them once they are.
+    return "Data"
+
+
 class DataExplorerTree(QTreeWidget):
     current_datum_removed = Signal()
     view_data_activated = Signal()
+    load_requested = Signal()
 
     def __init__(
         self, data_manager: DataManager, parent: QWidget | None = None
@@ -60,6 +76,9 @@ class DataExplorerTree(QTreeWidget):
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         _ = self.customContextMenuRequested.connect(self.showContextMenu)
         self.headerItem().setHidden(True)
+        self._addLoadRow()
+
+        self._shown_types: set[str] = set(FILTER_TYPES)
 
     @property
     def _data_explorer(self) -> "NewDataExplorer":
@@ -69,6 +88,34 @@ class DataExplorerTree(QTreeWidget):
         self.clear()
         self.setColumnCount(1)
         self.header().setStretchLastSection(True)
+        self._addLoadRow()
+
+    def _addLoadRow(self):
+        """Add a last row that offers to load more data, so there's always a way
+        to load files from the list itself. New data is inserted above it."""
+        self._load_row = QTreeWidgetItem()
+        # Not selectable, and skipped by keyboard navigation.
+        self._load_row.setFlags(Qt.ItemFlag.NoItemFlags)
+        self.addTopLevelItem(self._load_row)
+        self.load_hint = AddDataRow()
+        self.load_hint.load_requested.connect(self.load_requested)
+        # Zero width so the row never forces a horizontal scrollbar.
+        self._load_row.setSizeHint(0, QSize(0, self.load_hint.sizeHint().height()))
+        self.setItemWidget(self._load_row, 0, self.load_hint)
+
+    def setDropActive(self, active: bool):
+        """Highlight the load row while files are being dragged over the explorer."""
+        self.load_hint.setActive(active)
+
+    def _dataItems(self, root: QTreeWidgetItem | None = None) -> list[QTreeWidgetItem]:
+        """The data items directly under root (the top level by default)."""
+        if root is None:
+            root = self.invisibleRootItem()
+        return [root.child(i) for i in range(root.childCount()) if root.child(i) is not self._load_row]
+
+    def dataItemCount(self) -> int:
+        """Number of top level data items (the load row isn't counted)."""
+        return len(self._dataItems())
 
     # These methods listen to the data manager's hooks, keeping the tree in sync with it. Each top-level item is a
     # top-level item of the data manager, with the objects it references as its children.
@@ -81,18 +128,20 @@ class DataExplorerTree(QTreeWidget):
             item.addChild(self._makeItem(target))
         return item
 
+    def _allDataItems(self, root: QTreeWidgetItem | None = None) -> Iterator[QTreeWidgetItem]:
+        """All the data items under root (the whole tree by default), at any depth."""
+        for item in self._dataItems(root):
+            yield item
+            yield from self._allDataItems(item)
+
     def _itemsOf(self, datum: TrackedData) -> list[QTreeWidgetItem]:
         """All the items showing datum, wherever they are in the tree."""
-        items: list[QTreeWidgetItem] = []
-        iterator = QTreeWidgetItemIterator(self)
-        while (item := iterator.value()) is not None:
-            if item.data(0, Qt.ItemDataRole.UserRole) is datum:
-                items.append(item)
-            iterator += 1
-        return items
+        return [item for item in self._allDataItems() if item.data(0, Qt.ItemDataRole.UserRole) is datum]
 
     def addToTable(self, datum: TrackedData):
-        self.addTopLevelItem(self._makeItem(datum))
+        item = self._makeItem(datum)
+        self.insertTopLevelItem(self.indexOfTopLevelItem(self._load_row), item)
+        self._apply_filter(item, recursive=True)
 
     def removeFromTable(self, datum: TrackedData):
         root = self.invisibleRootItem()
@@ -102,24 +151,50 @@ class DataExplorerTree(QTreeWidget):
 
     def addReference(self, holder: TrackedData, target: TrackedData):
         for item in self._itemsOf(holder):
-            item.addChild(self._makeItem(target))
+            child = self._makeItem(target)
+            item.addChild(child)
+            self._apply_filter(child, recursive=True)
         # The new reference may have changed some names, so update those.
         self.updateNames()
 
     def removeReference(self, holder: TrackedData, target: TrackedData):
         for item in self._itemsOf(holder):
-            for i in range(item.childCount()):
-                if item.child(i).data(0, Qt.ItemDataRole.UserRole) is target:
-                    item.removeChild(item.child(i))
+            for child in self._dataItems(item):
+                if child.data(0, Qt.ItemDataRole.UserRole) is target:
+                    item.removeChild(child)
                     break
         self.updateNames()
 
+    def setShownTypes(self, shown_types: set[str]):
+        """Show only the items whose type (see tracked_data_type) is in
+        shown_types. Hiding an item hides everything under it."""
+        self._shown_types = set(shown_types)
+        for item in self._dataItems(self.invisibleRootItem()):
+            self._apply_filter(item, recursive=True)
+
+    def _apply_filter(self, item: QTreeWidgetItem, recursive: bool = False):
+        datum = cast(TrackedData, item.data(0, Qt.ItemDataRole.UserRole))
+        item.setHidden(tracked_data_type(datum) not in self._shown_types)
+
+        # deselect all hidden items to avoid accidental interactions with them
+        if not self._is_visible(item):
+            item.setSelected(False)
+        if recursive:
+            for child in self._dataItems(item):
+                self._apply_filter(child, recursive=True)
+
+    @staticmethod
+    def _is_visible(item: QTreeWidgetItem | None) -> bool:
+        while item is not None:
+            if item.isHidden():
+                return False
+            item = item.parent()
+        return True
+
     def updateNames(self):
-        iterator = QTreeWidgetItemIterator(self)
-        while (item := iterator.value()) is not None:
-            data = item.data(0, Qt.ItemDataRole.UserRole)
-            item.setText(0, tracked_data_name(data))
-            iterator += 1
+        """Refresh the names of all data items."""
+        for item in self._allDataItems():
+            item.setText(0, tracked_data_name(item.data(0, Qt.ItemDataRole.UserRole)))
 
     def showContextMenu(self):
         send_to = all([isinstance(datum, SasData) or isinstance(datum, Trend) for datum in self.currentTrackedData])
@@ -133,7 +208,6 @@ class DataExplorerTree(QTreeWidget):
         if action is None:
             return
         result: DataExplorerMenuAction = action.data()
-        errors: list[ValueError] = []
         match result.action:
             case "remove":
                 # TODO: Work for all data.
@@ -141,15 +215,8 @@ class DataExplorerTree(QTreeWidget):
             case "view_data":
                 self.view_data_activated.emit()
             case "send_to":
-                # TODO: This cast might not be necessary.
-                to_perspective = cast(Perspective, result.action_data)
-                # TODO: I'm a bit worried about potential repetition if there are more actions here. Will need to
-                # watch this.
-                for datum in self.currentTrackedData:
-                    try:
-                        to_perspective.acceptData(datum)
-                    except ValueError as err:
-                        errors.append(err)
+                assert result.action_data is not None, "send_to actions always carry a perspective"
+                self.sendToPerspective(result.action_data, self.currentTrackedData)
             case "make_trend":
                 trend_data = cast(list[SasData], self.currentTrackedData)
                 trend_creation_dialog = TrendCreation(trend_data, self._data_manager.default_new_trend_name)
@@ -167,9 +234,26 @@ class DataExplorerTree(QTreeWidget):
                     plot = cast(TrackedPlot, self.currentTrackedDatum)
                     plot.modifiers.append(self._data_manager.reference(plot, modifier))
                     self._data_manager.notify_changed(plot)
-        if len(errors):
-            box = DataExplorerErrorMessage(self, errors)
+
+    def sendToPerspective(self, perspective: Perspective, data: list[TrackedData]):
+        """Send the given data to the given perspective. If any of the data can't be sent, show an error message instead."""
+        try:
+            perspective.acceptData(data)
+        except ValueError as err:
+            box = DataExplorerErrorMessage(self, [err])
             box.show()
+
+    def dimUnaccepted(self, perspective: Perspective | None):
+        """Dim the top level data items that can't be sent to the given perspective. Passing None clears all dimming."""
+        dimmed = self.palette().brush(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text)
+        for item in self._dataItems():
+            datum = cast(TrackedData, item.data(0, Qt.ItemDataRole.UserRole))
+            if isinstance(datum, Perspective):
+                continue
+            if perspective is not None and not perspective.canAccept(datum):
+                item.setForeground(0, dimmed)
+            else:
+                item.setData(0, Qt.ItemDataRole.ForegroundRole, None)
 
     def showViewData(self):
         trends = self._data_manager.dependents_of(self.currentTrackedDatum, Trend)
@@ -188,7 +272,11 @@ class DataExplorerTree(QTreeWidget):
         # items = self.selectedItems()
         # for item in items:
         #     item.index
-        return [item.data(0, Qt.ItemDataRole.UserRole) for item in self.selectedItems()]
+        return [
+            item.data(0, Qt.ItemDataRole.UserRole)
+            for item in self.selectedItems()
+            if item is not self._load_row
+        ]
 
     # Annoyingly, there is no way to get all the items in a tree. So we have to
     # do this recursively instead.
@@ -197,10 +285,9 @@ class DataExplorerTree(QTreeWidget):
     ):
         if root is None:
             root = self.invisibleRootItem()
-        for i in range(root.childCount()):
-            item = root.child(i)
+        for item in self._dataItems(root):
             item_datum = cast(TrackedData, item.data(0, Qt.ItemDataRole.UserRole))
-            if item_datum == datum:
+            if item_datum is datum:
                 self.setCurrentItem(item)
                 return
             self.setCurrentTrackedDatum(datum, item)
