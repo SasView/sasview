@@ -12,9 +12,9 @@ from sasdata.data import SasData
 from sasdata.quantities.quantity import Quantity
 
 if TYPE_CHECKING:
-    from sas.refactored import TrackedFit, TrackedPlot
+    from sas.data_items import FitItem, PlotItem
 
-type Plottable = "SasData | TrackedFit"
+type Plottable = "SasData | FitItem"
 
 tab_name_dict = {0: "Data", 1: "Fit"}
 
@@ -93,7 +93,7 @@ class PlotWindow(QTabWidget):
     The application of modifiers onto plots is also managed in this class constructor.
     """
 
-    plot_object: "TrackedPlot"
+    plot_object: "PlotItem"
     tabs: list[FigureCanvasQTAgg]
     figures: list[Figure]
 
@@ -110,7 +110,7 @@ class PlotWindow(QTabWidget):
             print("white")
             dock_container.setStyleSheet("QMainWindow#" + name + " { background-color: white }")
 
-    def __init__(self, plot_object: "TrackedPlot", parent: QWidget | None = None):
+    def __init__(self, plot_object: "PlotItem", parent: QWidget | None = None):
         super().__init__(parent)
         self.plot_object = plot_object
         self.tabs = []
@@ -153,7 +153,7 @@ class PlotWindow(QTabWidget):
             self.addTab(canvas_widget, tab_name(i))
             self.figures.append(figure)
 
-    def plot1d(self, data: SasData, axis: Axes, fit: "TrackedFit | None" = None):
+    def plot1d(self, data: SasData, axis: Axes, fit: "FitItem | None" = None):
         axis.set_title(data.name)
         axis.plot(data.abscissae.axes[0].value, data.ordinate.value, marker="o", linestyle="")
         axis.set_xlabel(axis_label(data.abscissae.axes[0]))
@@ -187,7 +187,7 @@ class PlotWindow(QTabWidget):
             match i:
                 case 0:
                     data = cast(SasData, plottables[0])
-                    fit = cast("TrackedFit", plottables[1]) if len(plottables) > 1 else None
+                    fit = cast("FitItem", plottables[1]) if len(plottables) > 1 else None
                     self.plot1d(data, axis, fit)
                 case 1:
                     raise NotImplementedError("Residuals plot is not implemented yet.")

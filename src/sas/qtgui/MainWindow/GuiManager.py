@@ -31,6 +31,7 @@ import sas.qtgui.Utilities.GuiUtils as GuiUtils
 import sas.qtgui.Utilities.ObjectLibrary as ObjectLibrary
 import sas.system.version
 from sas import config
+from sas.data_items import PlotItem
 from sas.data_manager import NewDataManager
 from sas.qtgui.Calculators.DataOperationUtilityPanel import DataOperationUtilityPanel
 from sas.qtgui.Calculators.DensityPanel import DensityPanel
@@ -78,7 +79,6 @@ from sas.system import HELP_SYSTEM, web
 from sas.system.user import create_user_files_if_needed
 from sas.system.version import __release_date__ as SASVIEW_RELEASE_DATE
 from sas.system.version import __version__ as SASVIEW_VERSION
-from sas.tracked_objects import TrackedPlot
 
 logger = logging.getLogger(__name__)
 
@@ -113,8 +113,8 @@ class GuiManager:
         self._data_manager.data_added.connect(self.handleDataAdded)
         self._data_manager.data_removed.connect(self.handleDataRemoved)
         self._data_manager.data_changed.connect(self.handleDataChanged)
-        # The window currently showing each tracked plot.
-        self._plot_windows: dict[TrackedPlot, PlotWindow] = {}
+        # The window currently showing each stored plot.
+        self._plot_windows: dict[PlotItem, PlotWindow] = {}
 
         # Create action triggers
         self.addTriggers()
@@ -153,16 +153,16 @@ class GuiManager:
     def handleDataRemoved(self, datum: object):
         if isinstance(datum, NewPerspective):
             self.removed_perspective(datum)
-        elif isinstance(datum, TrackedPlot):
+        elif isinstance(datum, PlotItem):
             plot_window = self._plot_windows.pop(datum, None)
             if plot_window is not None:
                 self.removed_plot(plot_window)
 
     def handleDataChanged(self, datum: object):
-        if isinstance(datum, TrackedPlot):
-            self.showTrackedPlot(datum)
+        if isinstance(datum, PlotItem):
+            self.showPlotItem(datum)
 
-    def showTrackedPlot(self, plot: TrackedPlot):
+    def showPlotItem(self, plot: PlotItem):
         """Show plot in a new window, replacing the window previously showing it."""
         if not plot.data:
             return
@@ -313,7 +313,7 @@ class GuiManager:
 
     @Slot()
     def current_index_perspective_changed(self):
-        new_selected  = self.filesWidget.tree_view.currentTrackedDatum
+        new_selected  = self.filesWidget.tree_view.currentStoredDatum
         if isinstance(new_selected, NewPerspective):
             # Need to find the sub window that contains that perspective
             sub_window_list: list[QMdiSubWindow] = self._workspace.workspace.subWindowList()

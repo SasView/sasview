@@ -8,13 +8,13 @@ from PySide6.QtWidgets import QAbstractItemView, QDialog, QTreeWidget, QTreeWidg
 from sas.data_explorer_drop_hint import AddDataRow
 from sas.data_explorer_error_message import DataExplorerErrorMessage
 from sas.data_explorer_menu import DataExplorerMenu, DataExplorerMenuAction
+from sas.data_items import PlotItem, SasDataItem, TrendItem
 from sas.data_manager import NewDataManager as DataManager
 from sas.qtgui.MainWindow.DataViewer import DataViewer
 from sas.qtgui.MainWindow.TrendCreation import TrendCreation
 from sas.refactored import Perspective
 from sas.refactored_plotting.ModifierCreator import ModifierCreator
 from sas.stored_item import ItemCategory, StoredItem
-from sas.tracked_objects import SasDataItem, TrackedPlot, TrendItem
 
 if TYPE_CHECKING:
     from sas.refactored_data_explorer import NewDataExplorer
@@ -175,11 +175,11 @@ class DataExplorerTree(QTreeWidget):
             item.setText(0, cast(StoredItem, item.data(0, Qt.ItemDataRole.UserRole)).display_name)
 
     def showContextMenu(self):
-        send_to = all([isinstance(datum, SasDataItem | TrendItem) for datum in self.currentTrackedData])
-        view_data = len(self.currentTrackedData) == 1 and isinstance(self.currentTrackedData[0], SasDataItem)
-        make_trend = len(self.currentTrackedData) > 1 and all([isinstance(datum, SasDataItem) for datum in self.currentTrackedData])
-        plot = len(self.currentTrackedData) == 1 and isinstance(self.currentTrackedDatum, SasDataItem)
-        create_modifier = len(self.currentTrackedData) == 1 and isinstance(self.currentTrackedDatum, TrackedPlot)
+        send_to = all([isinstance(datum, SasDataItem | TrendItem) for datum in self.currentStoredData])
+        view_data = len(self.currentStoredData) == 1 and isinstance(self.currentStoredData[0], SasDataItem)
+        make_trend = len(self.currentStoredData) > 1 and all([isinstance(datum, SasDataItem) for datum in self.currentStoredData])
+        plot = len(self.currentStoredData) == 1 and isinstance(self.currentStoredDatum, SasDataItem)
+        create_modifier = len(self.currentStoredData) == 1 and isinstance(self.currentStoredDatum, PlotItem)
         menu = DataExplorerMenu(self, self._data_manager, send_to, view_data, make_trend, plot, create_modifier)
         action = menu.exec(QCursor.pos())
         # Result will be None if the user exited the menu without selecting anything.
@@ -194,9 +194,9 @@ class DataExplorerTree(QTreeWidget):
                 self.view_data_activated.emit()
             case "send_to":
                 assert result.action_data is not None, "send_to actions always carry a perspective"
-                self.sendToPerspective(result.action_data, self.currentTrackedData)
+                self.sendToPerspective(result.action_data, self.currentStoredData)
             case "make_trend":
-                trend_data = cast(list[SasDataItem], self.currentTrackedData)
+                trend_data = cast(list[SasDataItem], self.currentStoredData)
                 trend_creation_dialog = TrendCreation([datum.sas_data for datum in trend_data],
                                                       self._data_manager.default_new_trend_name)
                 creation_result = trend_creation_dialog.exec()
@@ -210,7 +210,7 @@ class DataExplorerTree(QTreeWidget):
                 if modifier_result == QDialog.DialogCode.Accepted:
                     modifier = dialog.proposed_modifier
                     self._data_manager.add_data(modifier)
-                    plot = cast(TrackedPlot, self.currentTrackedDatum)
+                    plot = cast(PlotItem, self.currentStoredDatum)
                     plot.modifiers.append(self._data_manager.reference(plot, modifier, plot.modifiers.remove))
                     self._data_manager.notify_changed(plot)
 
@@ -235,19 +235,19 @@ class DataExplorerTree(QTreeWidget):
                 item.setData(0, Qt.ItemDataRole.ForegroundRole, None)
 
     def showViewData(self):
-        datum = cast(SasDataItem, self.currentTrackedDatum)
+        datum = cast(SasDataItem, self.currentStoredDatum)
         trends = self._data_manager.dependents_of(datum, TrendItem)
         viewer = DataViewer(datum.sas_data, trends[0].trend if trends else None)
         viewer.exec()
 
     @property
-    def currentTrackedDatum(self) -> StoredItem | None:
-        if len(self.currentTrackedData) == 0:
+    def currentStoredDatum(self) -> StoredItem | None:
+        if len(self.currentStoredData) == 0:
             return None
-        return self.currentTrackedData[0]
+        return self.currentStoredData[0]
 
     @property
-    def currentTrackedData(self) -> list[StoredItem]:
+    def currentStoredData(self) -> list[StoredItem]:
         # items = self.selectedItems()
         # for item in items:
         #     item.index
@@ -259,7 +259,7 @@ class DataExplorerTree(QTreeWidget):
 
     # Annoyingly, there is no way to get all the items in a tree. So we have to
     # do this recursively instead.
-    def setCurrentTrackedDatum(
+    def setCurrentStoredDatum(
         self, datum: StoredItem, root: QTreeWidgetItem | None = None
     ):
         if root is None:
@@ -269,4 +269,4 @@ class DataExplorerTree(QTreeWidget):
             if item_datum is datum:
                 self.setCurrentItem(item)
                 return
-            self.setCurrentTrackedDatum(datum, item)
+            self.setCurrentStoredDatum(datum, item)

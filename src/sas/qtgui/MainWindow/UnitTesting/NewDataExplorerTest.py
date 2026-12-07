@@ -6,11 +6,11 @@ from PySide6.QtCore import QObject, Qt
 from PySide6.QtWidgets import QTreeWidgetItem, QTreeWidgetItemIterator
 
 from sas.data_explorer_filter_button import FILTER_TYPES
+from sas.data_items import FitItem, FitModelParameters, PlotItem
 from sas.data_manager import NewDataManager
 from sas.refactored import Perspective, number_perspective
 from sas.refactored_data_explorer import NewDataExplorer
 from sas.stored_item import ItemCategory, StoredItem
-from sas.tracked_objects import FitModelParameters, TrackedFit, TrackedPlot
 
 
 class Sample(StoredItem):
@@ -80,18 +80,18 @@ def open_perspective(manager: NewDataManager, **kwargs) -> SamplePerspective:
     return perspective
 
 
-def add_plot(manager: NewDataManager, perspective: Perspective, sample: Sample) -> TrackedPlot:
-    plot = TrackedPlot()
+def add_plot(manager: NewDataManager, perspective: Perspective, sample: Sample) -> PlotItem:
+    plot = PlotItem()
     perspective.addPlot(plot)
     plot.data = manager.reference(plot, sample, lambda ref: setattr(plot, "data", None))
     return plot
 
 
 def add_fit_plot(manager: NewDataManager, perspective: Perspective,
-                 sample: Sample) -> tuple[TrackedPlot, TrackedFit, Sample]:
+                 sample: Sample) -> tuple[PlotItem, FitItem, Sample]:
     """A plot of sample with a fit to it, the way the Inversion perspective makes them."""
     plot = add_plot(manager, perspective, sample)
-    fit = TrackedFit(FitModelParameters())
+    fit = FitItem(FitModelParameters())
     plot.fit = manager.register_owned(plot, fit, lambda ref: setattr(plot, "fit", None))
     curve = Sample("curve")
     fit.curve = manager.register_owned(fit, curve, lambda ref: setattr(fit, "curve", None))
@@ -157,8 +157,8 @@ class PerspectiveTest:
         plot = add_plot(manager, perspective, sample)
 
         perspective.done(0)
-        assert not manager.is_tracked(perspective)
-        assert not manager.is_tracked(plot)
+        assert not manager.is_stored(perspective)
+        assert not manager.is_stored(plot)
         assert manager.all_data == [sample]
 
     def testRemovingItsDataClosesIt(self, qapp, manager):
@@ -168,8 +168,8 @@ class PerspectiveTest:
         plot = add_plot(manager, perspective, sample)
 
         manager.remove_data(sample)
-        assert not manager.is_tracked(perspective)
-        assert not manager.is_tracked(plot)
+        assert not manager.is_stored(perspective)
+        assert not manager.is_stored(plot)
         assert manager.all_data == []
 
     def testRemovingItsPlotKeepsIt(self, qapp, manager):
@@ -180,7 +180,7 @@ class PerspectiveTest:
 
         assert manager.removal_of(plot) == [plot]
         manager.remove_data(plot)
-        assert not manager.is_tracked(plot)
+        assert not manager.is_stored(plot)
         assert perspective.associatedPlots == []
         assert perspective.associatedData == [sample]
         assert manager.all_data == [sample, perspective]
@@ -214,7 +214,7 @@ class PerspectiveTest:
         plot, fit, curve = add_fit_plot(manager, perspective, sample)
 
         manager.remove_data(sample)
-        assert not any(manager.is_tracked(obj) for obj in (plot, fit, curve))
+        assert not any(manager.is_stored(obj) for obj in (plot, fit, curve))
         # It was never sent the data, it only showed the plot.
         assert manager.all_data == [perspective]
         assert perspective.associatedPlots == []
@@ -225,8 +225,8 @@ class PerspectiveTest:
         plot = add_plot(manager, perspective, sample)
         perspective.clearPlots()
         assert perspective.associatedPlots == []
-        assert not manager.is_tracked(plot)
-        assert manager.is_tracked(sample)
+        assert not manager.is_stored(plot)
+        assert manager.is_stored(sample)
 
 
 @pytest.fixture
@@ -315,7 +315,7 @@ class ExplorerTreeTest:
 
     def testNameFollowsReferencesOnceFilledIn(self, explorer, manager):
         (sample,) = load(manager, "sample")
-        plot = TrackedPlot()
+        plot = PlotItem()
         manager.add_data(plot)
         plot.data = manager.reference(plot, sample, lambda ref: setattr(plot, "data", None))
         manager.notify_changed(plot)
@@ -365,7 +365,7 @@ class ExplorerRemoveTest:
         (sample,) = load(manager, "sample")
         perspective = open_perspective(manager)
         perspective.acceptData(sample)
-        plot = TrackedPlot()
+        plot = PlotItem()
         manager.add_data(plot)
         plot.data = manager.reference(plot, sample, lambda ref: setattr(plot, "data", None))
 

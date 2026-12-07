@@ -45,7 +45,7 @@ class TrendItem(StoredItem):
 
 
 @dataclass(eq=False)
-class TrackedFit(StoredItem):
+class FitItem(StoredItem):
     """The result of fitting a model to data (or a theory, without data). Fill in its curve with `register_owned` once
     the fit is stored."""
     model_parameters: FitModelParameters
@@ -66,10 +66,10 @@ class TrackedFit(StoredItem):
 
 
 @dataclass(eq=False)
-class TrackedPlot(StoredItem):
+class PlotItem(StoredItem):
     """Description of a plot: what is plotted and how."""
     data: DataReference[SasDataItem] | None = ReferenceField()
-    fit: DataReference[TrackedFit] | None = ReferenceField()
+    fit: DataReference[FitItem] | None = ReferenceField()
     modifiers: ReferenceList[PlotModifier] = field(default_factory=partial(ReferenceList, required=False))
 
     @property

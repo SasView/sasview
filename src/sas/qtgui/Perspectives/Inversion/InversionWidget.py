@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QWidget
 
 from sasdata.data import SasMeasurement
 
+from sas.data_items import FitItem, FitModelParameters, PlotItem, SasDataItem
 from sas.data_manager import NewDataManager
 from sas.qtgui.Perspectives.Inversion.DMaxExplorerWidget import DmaxWindow
 from sas.qtgui.Perspectives.Inversion.InversionLogic import InversionLogic
@@ -22,7 +23,6 @@ from sas.qtgui.Utilities.GuiUtils import (
 from sas.refactored import DataFormat, DataHandler, Perspective
 from sas.sascalc.pr.invertor import Invertor
 from sas.stored_item import StoredItem
-from sas.tracked_objects import FitModelParameters, SasDataItem, TrackedFit, TrackedPlot
 
 
 class InversionFitModelParameters(FitModelParameters):
@@ -355,15 +355,15 @@ class InversionWidget(Perspective, Ui_PrInversion):
         measurement = self.associatedDataItem
         # The new result replaces the previous one; its plot and fit are removed with it.
         self.clearPlots()
-        plot = TrackedPlot()
+        plot = PlotItem()
         self.addPlot(plot)
         plot.data = self._data_manager.reference(plot, measurement, lambda ref: setattr(plot, "data", None))
-        tracked_fit = TrackedFit(fit_parameters)
-        plot.fit = self._data_manager.register_owned(plot, tracked_fit, lambda ref: setattr(plot, "fit", None))
-        tracked_fit.curve = self._data_manager.register_owned(
-            tracked_fit, SasDataItem(fit_data), lambda ref: setattr(tracked_fit, "curve", None))
-        tracked_fit.data = self._data_manager.reference(
-            tracked_fit, measurement, lambda ref: setattr(tracked_fit, "data", None))
+        fit_item = FitItem(fit_parameters)
+        plot.fit = self._data_manager.register_owned(plot, fit_item, lambda ref: setattr(plot, "fit", None))
+        fit_item.curve = self._data_manager.register_owned(
+            fit_item, SasDataItem(fit_data), lambda ref: setattr(fit_item, "curve", None))
+        fit_item.data = self._data_manager.reference(
+            fit_item, measurement, lambda ref: setattr(fit_item, "data", None))
         self.showPlotsEvent.emit()
 
     def showPlots(self):

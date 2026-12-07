@@ -5,9 +5,9 @@ from typing import TypeVar, cast
 
 from blinker import Signal
 
+from sas.data_items import SasDataItem, TrendItem
 from sas.data_references import DataNode, DataReference, OnRemoved, OwnedReference
 from sas.stored_item import StoredItem
-from sas.tracked_objects import SasDataItem, TrendItem
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +49,7 @@ class NewDataManager:
 
     def _node(self, data: StoredItem) -> DataNode:
         node = self._nodes.get(id(data))
-        assert node is not None, f"{data!r} is not tracked by the data manager."
+        assert node is not None, f"{data!r} is not stored in the data manager."
         return node
 
     def _reference_released(self, ref: DataReference):
@@ -100,7 +100,7 @@ class NewDataManager:
         on_removed as for `reference`. target is removed along with its last holder. Use `reference` for objects that
         are already stored."""
         self._assert_owning_thread()
-        assert not self.is_tracked(target), f"{target!r} is already tracked by the data manager."
+        assert not self.is_stored(target), f"{target!r} is already stored in the data manager."
         self._node(holder)
         self._nodes[id(target)] = DataNode(self, target)
         return cast(OwnedReference[U], self._reference(holder, target, OwnedReference, on_removed))
@@ -130,7 +130,7 @@ class NewDataManager:
 
     # Queries. These treat objects that aren't stored as having no references.
 
-    def is_tracked(self, data: StoredItem) -> bool:
+    def is_stored(self, data: StoredItem) -> bool:
         return id(data) in self._nodes
 
     def references_of(self, holder: StoredItem, of_type: type[T] = StoredItem) -> list[T]:

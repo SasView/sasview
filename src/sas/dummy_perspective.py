@@ -3,10 +3,10 @@ from typing import cast, override
 from PySide6.QtWidgets import QListWidget, QVBoxLayout, QWidget
 from qtpy.QtWidgets import QLabel
 
+from sas.data_items import SasDataItem
 from sas.data_manager import NewDataManager as DataManager
 from sas.refactored import DataFormat, DataHandler, Perspective
 from sas.stored_item import StoredItem
-from sas.tracked_objects import SasDataItem
 
 
 class DummyPerspective(Perspective):

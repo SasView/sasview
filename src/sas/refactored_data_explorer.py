@@ -22,13 +22,13 @@ from sas.ascii_dialog.dialog import AsciiDialog
 from sas.data_explorer_drop_hint import DropHint
 from sas.data_explorer_filter_button import DataExplorerFilterButton
 from sas.data_explorer_tree import DataExplorerTree
+from sas.data_items import PlotItem, SasDataItem
 from sas.data_manager import NewDataManager as DataManager
 from sas.dummy_perspective import DummyPerspective
 from sas.qtgui.Perspectives.Inversion.InversionWidget import InversionWidget
 from sas.qtgui.Utilities.MuMag.MuMag import MuMag
 from sas.refactored import Perspective, number_perspective
 from sas.stored_item import StoredItem
-from sas.tracked_objects import SasDataItem, TrackedPlot
 
 # TODO: Eventually, the values (should) never be None.
 # FIXME: Linter is complaining about DummyPew
@@ -114,9 +114,9 @@ class NewDataExplorer(QWidget):
         # Connected after the tree's own callbacks, so the tree is up to date when the Send state is refreshed.
         self._data_manager.data_added.connect(self.onDataAdded)
         self._data_manager.data_removed.connect(self.onDataRemoved)
-        self._data_manager.reference_added.connect(self.onTrackingChanged)
-        self._data_manager.reference_removed.connect(self.onTrackingChanged)
-        self._data_manager.data_changed.connect(self.onTrackingChanged)
+        self._data_manager.reference_added.connect(self.onStoredDataChanged)
+        self._data_manager.reference_removed.connect(self.onStoredDataChanged)
+        self._data_manager.data_changed.connect(self.onStoredDataChanged)
         self.tree_view.itemSelectionChanged.connect(self.onSelectionChanged)
 
         self.layout.addLayout(self.add_data_row)
@@ -161,7 +161,7 @@ class NewDataExplorer(QWidget):
         else:
             self.refreshSendState()
 
-    def onTrackingChanged(self, datum: object, **kwargs: object):
+    def onStoredDataChanged(self, datum: object, **kwargs: object):
         # (Un)referencing data or changing it can change what may be sent.
         self.refreshSendState()
 
@@ -173,7 +173,7 @@ class NewDataExplorer(QWidget):
 
     @Slot()
     def onSelectionChanged(self):
-        selected = self.tree_view.currentTrackedData
+        selected = self.tree_view.currentStoredData
         if len(selected) == 1 and isinstance(selected[0], Perspective):
             self.setTargetPerspective(selected[0])
         else:
@@ -189,21 +189,21 @@ class NewDataExplorer(QWidget):
             return
         self.send_button.setToolTip(f"Send the selected data to {target.display_name}")
         # Mixed selections are rejected outright: everything selected must be accepted.
-        self.send_button.setEnabled(target.canAccept(self.tree_view.currentTrackedData))
+        self.send_button.setEnabled(target.canAccept(self.tree_view.currentStoredData))
 
     @Slot()
     def onSend(self):
         target = self.targetPerspective
         if target is None:
             return
-        self.tree_view.sendToPerspective(target, self.tree_view.currentTrackedData)
+        self.tree_view.sendToPerspective(target, self.tree_view.currentStoredData)
 
     @Slot()
     def onRemove(self):
         """Remove the selected items. Whatever can't do without them is removed
         too, after the user confirms it, so nothing is left using removed data."""
         selected: list[StoredItem] = []
-        for datum in self.tree_view.currentTrackedData:
+        for datum in self.tree_view.currentStoredData:
             if not any(datum is seen for seen in selected):
                 selected.append(datum)
         if not selected:
@@ -227,9 +227,9 @@ class NewDataExplorer(QWidget):
 
     @Slot()
     def onPlot(self):
-        to_plot = self.tree_view.currentTrackedDatum
+        to_plot = self.tree_view.currentStoredDatum
         if isinstance(to_plot, SasDataItem):
-            plot_object = TrackedPlot()
+            plot_object = PlotItem()
             self._data_manager.add_data(plot_object)
             plot_object.data = self._data_manager.reference(
                 plot_object, to_plot, lambda ref: setattr(plot_object, "data", None))

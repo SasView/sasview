@@ -12,6 +12,7 @@ from sasdata.quantities.quantity import Quantity
 from sasdata.quantities.unit_parser import parse_unit
 from sasdata.trend import Trend
 
+from sas.data_items import TrendItem
 from sas.data_manager import NewDataManager as DataManager
 from sas.qtgui.Utilities.MuMag.datastructures import (
     ExperimentGeometry,
@@ -24,7 +25,6 @@ from sas.qtgui.Utilities.MuMag.MuMagLib import MuMagLib
 from sas.qtgui.Utilities.MuMag.UI.MuMagUI import Ui_MuMagTool
 from sas.refactored import DataFormat, DataHandler, Perspective
 from sas.stored_item import StoredItem
-from sas.tracked_objects import TrendItem
 
 log = getLogger("MuMag")
 

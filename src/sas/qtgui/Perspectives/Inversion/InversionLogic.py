@@ -6,9 +6,9 @@ import numpy as np
 from sasdata.data import Quantity, SasMeasurement
 from sasdata.dataset_types import one_dim
 
+from sas.data_items import SasDataItem
 from sas.qtgui.Plotting.PlotterData import Data1D
 from sas.sascalc.pr.invertor import Invertor
-from sas.tracked_objects import SasDataItem
 
 if TYPE_CHECKING:
     from sas.qtgui.Perspectives.Inversion.InversionWidget import InversionWidget

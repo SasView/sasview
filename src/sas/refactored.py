@@ -10,9 +10,9 @@ from PySide6.QtWidgets import QDialog, QWidget
 from sasdata.data import SasData
 from sasdata.dataset_types import DatasetType
 
+from sas.data_items import PlotItem, SasDataItem
 from sas.data_references import ReferenceList
 from sas.stored_item import ItemCategory, StoredItem
-from sas.tracked_objects import SasDataItem, TrackedPlot
 
 if TYPE_CHECKING:
     from sas.data_manager import NewDataManager as DataManager
@@ -61,7 +61,7 @@ class Perspective(QDialog, StoredItem, metaclass=_PerspectiveMeta):
         self.perspective_number: int = -1 # Assigned by number_perspective.
         # The data sent to this perspective, and the plots it shows.
         self._data_references: ReferenceList[StoredItem] = ReferenceList()
-        self._plot_references: ReferenceList[TrackedPlot] = ReferenceList()
+        self._plot_references: ReferenceList[PlotItem] = ReferenceList()
         self.finished.connect(self.onDone)
 
     @property
@@ -131,7 +131,7 @@ class Perspective(QDialog, StoredItem, metaclass=_PerspectiveMeta):
         return False
 
     def onDone(self):
-        if self._data_manager.is_tracked(self):
+        if self._data_manager.is_stored(self):
             self._data_manager.remove_data(self)
         logging.info(f'Perspective {self.title} done.')
 
@@ -140,7 +140,7 @@ class Perspective(QDialog, StoredItem, metaclass=_PerspectiveMeta):
         if not self.supports_multiple_data and len(existing) + len(data) > 1:
             return f"{self.title} doesn't support multiple data being sent to it."
         for datum in data:
-            if not self._data_manager.is_tracked(datum):
+            if not self._data_manager.is_stored(datum):
                 return "This data is no longer loaded."
             if not self.accepts(datum):
                 return f"{self.title} does not support this data."
@@ -187,10 +187,10 @@ class Perspective(QDialog, StoredItem, metaclass=_PerspectiveMeta):
         # What this perspective accepts has changed, now that the references are stored.
         self._data_manager.notify_changed(self)
 
-    def addPlot(self, plot: TrackedPlot):
+    def addPlot(self, plot: PlotItem):
         """Show a new plot as one of this perspective's plots. The plot belongs
         to the perspective, so it is removed (and its window closed) along with
-        the perspective, or by `clearPlots`. It must not be tracked yet; fill in
+        the perspective, or by `clearPlots`. It must not be stored yet; fill in
         its references after adding it."""
         self._plot_references.append(self._data_manager.register_owned(self, plot, self._plot_references.remove))
 
@@ -216,7 +216,7 @@ class Perspective(QDialog, StoredItem, metaclass=_PerspectiveMeta):
         return cast(SasDataItem | None, self._singleAssociatedItemOfType(SasDataItem))
 
     @property
-    def associatedPlots(self) -> list[TrackedPlot]:
+    def associatedPlots(self) -> list[PlotItem]:
         return self._plot_references.targets
 
 class Theory:
