@@ -357,13 +357,11 @@ class InversionWidget(Perspective, Ui_PrInversion):
         self.clearPlots()
         plot = PlotItem()
         self.addPlot(plot)
-        plot.data = self._data_manager.reference(plot, measurement, lambda ref: setattr(plot, "data", None))
+        plot.data = self._data_manager.reference(plot, measurement)
         fit_item = FitItem(fit_parameters)
-        plot.fit = self._data_manager.register_owned(plot, fit_item, lambda ref: setattr(plot, "fit", None))
-        fit_item.curve = self._data_manager.register_owned(
-            fit_item, SasDataItem(fit_data), lambda ref: setattr(fit_item, "curve", None))
-        fit_item.data = self._data_manager.reference(
-            fit_item, measurement, lambda ref: setattr(fit_item, "data", None))
+        plot.fit = self._data_manager.register_owned(plot, fit_item)
+        fit_item.curve = self._data_manager.register_owned(fit_item, SasDataItem(fit_data))
+        fit_item.data = self._data_manager.reference(fit_item, measurement)
         self.showPlotsEvent.emit()
 
     def showPlots(self):

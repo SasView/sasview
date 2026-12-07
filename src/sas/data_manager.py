@@ -6,7 +6,7 @@ from typing import TypeVar, cast
 from blinker import Signal
 
 from sas.data_items import SasDataItem, TrendItem
-from sas.data_references import ItemNode, OnRemoved, OwnedReference, Reference
+from sas.data_references import ItemNode, OwnedReference, Reference
 from sas.stored_item import StoredItem
 
 logger = logging.getLogger(__name__)
@@ -55,6 +55,8 @@ class NewDataManager:
     def _release(self, ref: Reference):
         """Release ref for its holder; see `Reference.release`."""
         self._assert_owning_thread()
+        if ref._on_released is not None:
+            ref._on_released()
         ref._holder.release(ref)
 
     def _reference_released(self, ref: Reference):
@@ -92,7 +94,7 @@ class NewDataManager:
         for node in nodes:
             node.remove()
         for holder in changed:
-            if self.is_stored(holder.item):  # An on_removed callback may have removed it.
+            if self.is_stored(holder.item):  # It may be a part, removed along with its last holder.
                 self.notify_changed(holder.item)
 
     def would_remove(self, *items: StoredItem) -> list[StoredItem]:
@@ -103,28 +105,27 @@ class NewDataManager:
             found |= node.would_remove()
         return [node.item for node in found]
 
-    def reference[U: StoredItem](self, holder: StoredItem, target: U, on_removed: OnRemoved) -> Reference[U]:
-        """A new reference through which holder borrows target, both already stored. The caller owns it: when it must go,
-        because holder or target is removed, on_removed is called with it and must release it (see `OnRemoved`). Call
-        `notify_changed(holder)` once holder has stored it."""
-        return self._reference(holder, target, Reference, on_removed)
+    def reference[U: StoredItem](self, holder: StoredItem, target: U) -> Reference[U]:
+        """A new reference through which holder borrows target, both already stored. Store it in a `ReferenceField` or
+        `ReferenceList` of holder, which stops holding it when it is released, including when holder or target is
+        removed. Call `notify_changed(holder)` once holder has stored it."""
+        return self._reference(holder, target, Reference)
 
-    def register_owned[U: StoredItem](self, holder: StoredItem, target: U, on_removed: OnRemoved) -> OwnedReference[U]:
-        """Store target, a new object, as part of holder, and return the reference through which holder owns it, with
-        on_removed as for `reference`. target is removed along with its last holder. Use `reference` for objects that
+    def register_owned[U: StoredItem](self, holder: StoredItem, target: U) -> OwnedReference[U]:
+        """Store target, a new object, as part of holder, and return the reference through which holder owns it, to be
+        stored as for `reference`. target is removed along with its last holder. Use `reference` for objects that
         are already stored."""
         self._assert_owning_thread()
         assert not self.is_stored(target), f"{target!r} is already stored in the data manager."
         self._node(holder)
         self._nodes[id(target)] = ItemNode(self, target)
-        return cast(OwnedReference[U], self._reference(holder, target, OwnedReference, on_removed))
+        return cast(OwnedReference[U], self._reference(holder, target, OwnedReference))
 
-    def _reference(self, holder: StoredItem, target: StoredItem, kind: type[Reference],
-                   on_removed: OnRemoved) -> Reference:
+    def _reference(self, holder: StoredItem, target: StoredItem, kind: type[Reference]) -> Reference:
         self._assert_owning_thread()
         holder_node = self._node(holder)
         target_node = self._node(target)
-        ref = holder_node.link(target_node, kind, on_removed)
+        ref = holder_node.link(target_node, kind)
         _send(self.reference_added, holder, target=target)
         return ref
 
@@ -140,7 +141,7 @@ class NewDataManager:
         assert len(used) == len(trend.trend.data), "data must include the item holding each of the trend's data."
         self.add_item(trend)
         for datum in used:
-            trend.data.append(self.reference(trend, datum, trend.data.remove))
+            trend.data.append(self.reference(trend, datum))
 
     # Queries. These treat objects that aren't stored as having no references.
 
