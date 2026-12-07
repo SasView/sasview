@@ -12,7 +12,7 @@ in turn. Callers only deal with their own objects and references, never with
 how the data manager stores them.
 
 Objects that belong to another tracked object rather than to the explorer, such
-as a perspective's result plots, are tracked with `NewDataManager.reference_new`
+as a perspective's result plots, are tracked with `NewDataManager.register_owned`
 instead of `add_data`, so they die with their holder. The holder owns them,
 whereas targets referenced with `NewDataManager.reference` are borrowed.
 
@@ -292,11 +292,12 @@ class NewDataManager:
         showing it to catch up (e.g. its name in the explorer)."""
         return self._reference(holder, target, owned=False)
 
-    def reference_new[U](self, holder: object, target: U) -> DataReference[U]:
-        """Start tracking target as part of holder, and return the reference
-        through which holder owns it. Unlike `add_data`, target isn't added to
-        the top level of the explorer, so it is destroyed along with its last
-        holder. holder must already be tracked, and target must not be."""
+    def register_owned[U](self, holder: object, target: U) -> DataReference[U]:
+        """Register target, a new object, as part of holder, and return the
+        reference through which holder owns it. Unlike `add_data`, target isn't
+        added to the top level of the explorer, so it is destroyed along with
+        its last holder. holder must already be tracked, and target must not
+        be. To use an object that is already tracked, use `reference`."""
         self._assert_owning_thread()
         if self.is_tracked(target):
             raise ValueError(f"{target!r} is already tracked by the data manager.")

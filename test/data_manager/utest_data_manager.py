@@ -80,7 +80,7 @@ class TopLevelTest:
     def testDataOfTypeOnlyListsTopLevel(self, manager):
         holder, datum = tracked(manager, "holder", "datum")
         owned = Item("owned")
-        manager.reference_new(holder, owned)
+        manager.register_owned(holder, owned)
         assert manager.data_of_type(Item) == [holder, datum]
 
 
@@ -88,7 +88,7 @@ class ReferenceTest:
     def testReleasingLastReferenceDestroysOwnedTarget(self, manager):
         (holder,) = tracked(manager, "holder")
         owned = Item("owned")
-        ref = manager.reference_new(holder, owned)
+        ref = manager.register_owned(holder, owned)
         assert ref.get() is owned
 
         ref.release()
@@ -113,7 +113,7 @@ class ReferenceTest:
     def testEachReferenceKeepsTargetAlive(self, manager):
         first, second = tracked(manager, "first", "second")
         datum = Item("datum")
-        first_ref = manager.reference_new(first, datum)
+        first_ref = manager.register_owned(first, datum)
         second_ref = manager.reference(second, datum)
 
         first_ref.release()
@@ -192,7 +192,7 @@ class RemovalTest:
     def testRemovingOwnedTargetKeepsHolder(self, manager, events):
         (holder,) = tracked(manager, "holder")
         owned = Item("owned")
-        ref = manager.reference_new(holder, owned)
+        ref = manager.register_owned(holder, owned)
 
         assert manager.removal_of(owned) == [owned]
         manager.remove_data(owned)
@@ -218,7 +218,7 @@ class RemovalTest:
         outer, holder = tracked(manager, "outer", "holder")
         manager.reference(outer, holder)
         owned = Item("owned")
-        manager.reference_new(holder, owned)
+        manager.register_owned(holder, owned)
 
         manager.remove_data(owned)
         assert manager.all_data == [outer, holder]
@@ -279,19 +279,19 @@ class LifetimeTest:
     def testDestroyingHolderCascades(self, manager, events):
         (holder,) = tracked(manager, "holder")
         middle, leaf = Item("middle"), Item("leaf")
-        manager.reference_new(holder, middle)
-        manager.reference_new(middle, leaf)
+        manager.register_owned(holder, middle)
+        manager.register_owned(middle, leaf)
 
         manager.remove_data(holder)
         # A holder's targets are destroyed before the holder itself.
         assert events.of("data_destroyed") == [(leaf,), (middle,), (holder,)]
         assert manager.all_data == []
 
-    def testReferenceNewOwnsTargetWithoutShowingIt(self, manager, events):
+    def testRegisterOwnedOwnsTargetWithoutShowingIt(self, manager, events):
         (holder,) = tracked(manager, "holder")
         owned, datum = Item("owned"), Item("datum")
         manager.add_data(datum)
-        manager.reference_new(holder, owned)
+        manager.register_owned(holder, owned)
         manager.reference(owned, datum)
         assert owned not in manager.all_data
         assert events.of("data_added") == [(holder,), (datum,)]
@@ -300,10 +300,10 @@ class LifetimeTest:
         assert not manager.is_tracked(owned)
         assert manager.is_tracked(datum)
 
-    def testReferenceNewRejectsTrackedTarget(self, manager):
+    def testRegisterOwnedRejectsTrackedTarget(self, manager):
         holder, datum = tracked(manager, "holder", "datum")
         with pytest.raises(ValueError):
-            manager.reference_new(holder, datum)
+            manager.register_owned(holder, datum)
 
     def testTrendUsesItsData(self, manager):
         first, second = tracked(manager, "first", "second")
@@ -362,7 +362,7 @@ class ThreadTest:
             "add_data": lambda: manager.add_data(Item()),
             "remove_data": lambda: manager.remove_data(datum),
             "reference": lambda: manager.reference(datum, holder),
-            "reference_new": lambda: manager.reference_new(holder, Item()),
+            "register_owned": lambda: manager.register_owned(holder, Item()),
             "release": ref.release,
             "notify_changed": lambda: manager.notify_changed(datum),
         }
@@ -493,14 +493,14 @@ class OwnershipTest:
     def testOwnedTargetsAreOptional(self, manager):
         (holder,) = tracked(manager, "holder")
         owned = Item("owned")
-        ref = manager.reference_new(holder, owned)
+        ref = manager.register_owned(holder, owned)
         assert ref.owned and not ref.required
         assert manager.owns(holder, owned)
 
     def testOwnsOnlyConcernsThatHolder(self, manager):
         first, second = tracked(manager, "first", "second")
         owned = Item("owned")
-        manager.reference_new(first, owned)
+        manager.register_owned(first, owned)
         manager.reference(second, owned)
         assert manager.owns(first, owned)
         assert not manager.owns(second, owned)
@@ -513,7 +513,7 @@ class OwnershipTest:
         holder.data = manager.reference(holder, first)
         holder.items.append(manager.reference(holder, second))
         holder.items[0:1] = [manager.reference(holder, third)]
-        holder.owned = manager.reference_new(holder, Item("owned"))
+        holder.owned = manager.register_owned(holder, Item("owned"))
         assert not holder.data.required
         assert not holder.items[0].required
         assert holder.owned.required and holder.owned.owned
@@ -526,7 +526,7 @@ class OwnershipTest:
     def testFieldsWithoutSettingKeepDefault(self, manager, holder):
         (datum,) = tracked(manager, "datum")
         holder.data = manager.reference(holder, datum)
-        holder.items.append(manager.reference_new(holder, Item("owned")))
+        holder.items.append(manager.register_owned(holder, Item("owned")))
         assert holder.data.required
         assert not holder.items[0].required
 

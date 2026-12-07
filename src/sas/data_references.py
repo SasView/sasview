@@ -12,7 +12,7 @@ A reference also records how the holder relates to its target, which decides
 what happens to the holder when the target is removed from the explorer:
 
 - Owned or borrowed (`DataReference.owned`). A target created with
-  `NewDataManager.reference_new` is part of its holder, such as a perspective's
+  `NewDataManager.register_owned` is part of its holder, such as a perspective's
   result plots. One referenced with `NewDataManager.reference` is borrowed from
   elsewhere, such as the data in a trend.
 - Required or optional (`DataReference.required`). A holder that loses a
@@ -51,7 +51,7 @@ class DataReference[T]:
     @property
     def owned(self) -> bool:
         """Whether the target is part of the holder (created with
-        `NewDataManager.reference_new`), rather than borrowed from elsewhere."""
+        `NewDataManager.register_owned`), rather than borrowed from elsewhere."""
         return self._owned
 
     @property

@@ -185,7 +185,7 @@ class Perspective(QDialog):
         to the perspective, so it is destroyed (and its window closed) along with
         the perspective, or by `clearPlots`. It must not be tracked yet; fill in
         its references after adding it."""
-        self._plot_references.append(self._data_manager.reference_new(self, plot))
+        self._plot_references.append(self._data_manager.register_owned(self, plot))
 
     def clearPlots(self):
         """Stop showing this perspective's plots, e.g. before replacing them

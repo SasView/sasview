@@ -82,9 +82,9 @@ def add_fit_plot(manager: NewDataManager, perspective: Perspective,
     """A plot of sample with a fit to it, the way the Inversion perspective makes them."""
     plot = add_plot(manager, perspective, sample)
     fit = TrackedFit(FitModelParameters())
-    plot.fit = manager.reference_new(plot, fit)
+    plot.fit = manager.register_owned(plot, fit)
     curve = Sample("curve")
-    fit.curve = manager.reference_new(fit, curve)
+    fit.curve = manager.register_owned(fit, curve)
     fit.data = manager.reference(fit, sample)
     manager.notify_changed(fit)
     return plot, fit, curve
@@ -259,7 +259,7 @@ class ExplorerTreeTest:
     def testNewItemShowsWhatItAlreadyReferences(self, explorer, manager):
         outer, sample = load(manager, "outer", "sample")
         owned = Sample("owned")
-        manager.reference_new(sample, owned)
+        manager.register_owned(sample, owned)
         manager.reference(outer, sample)
         (nested,) = [item for item in items_showing(explorer, sample) if item.parent() is not None]
         assert children_of(nested) == [owned]
@@ -268,7 +268,7 @@ class ExplorerTreeTest:
         holder, sample = load(manager, "holder", "sample")
         manager.reference(holder, sample)
         owned = Sample("owned")
-        manager.reference_new(holder, owned)
+        manager.register_owned(holder, owned)
         # Including when the holder's item is made after the references.
         outer = Sample("outer")
         manager.add_data(outer)
