@@ -35,7 +35,7 @@ class NewFittingModel:
 
     def do_fit(self) -> SasMeasurement:
         calculator = self._raw_model.make_kernel(self._data.abscissae.axes[0].value)
-        fitness = NewSasFitness(self._data, calculator)
+        fitness = NewSasFitness(self._data, calculator, self._params)
         problem = FitProblem(fitness)
         # TODO: Get fitter from config (or through constructor)
         # TODO: Do stuff with the results as well.

@@ -11,9 +11,10 @@ class NewSasFitness:
     _calculator: Kernel
     _pars: list[Parameter]
 
-    def __init__(self, data: SasMeasurement, calculator: Kernel):
+    def __init__(self, data: SasMeasurement, calculator: Kernel, pars: list[Parameter]):
         self._data = data
         self._calculator = calculator
+        self._pars = pars
 
     def parameters(self) -> list[Parameter]:
         return self._pars
