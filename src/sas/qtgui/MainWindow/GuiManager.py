@@ -110,9 +110,9 @@ class GuiManager:
         # TODO: pull out all required methods from DataManager and reimplement
         # self._data_manager = DataManager()
         self._data_manager = NewDataManager()
-        self._data_manager.data_added.connect(self.handleDataAdded)
-        self._data_manager.data_removed.connect(self.handleDataRemoved)
-        self._data_manager.data_changed.connect(self.handleDataChanged)
+        self._data_manager.item_added.connect(self.handleItemAdded)
+        self._data_manager.item_removed.connect(self.handleItemRemoved)
+        self._data_manager.item_changed.connect(self.handleItemChanged)
         # The window currently showing each stored plot.
         self._plot_windows: dict[PlotItem, PlotWindow] = {}
 
@@ -146,21 +146,21 @@ class GuiManager:
         if self.WhatsNew.has_new_messages():
             self.actionWhatsNew()
 
-    def handleDataAdded(self, datum: object):
-        if isinstance(datum, NewPerspective):
-            self.new_perspective(datum)
+    def handleItemAdded(self, item: object):
+        if isinstance(item, NewPerspective):
+            self.new_perspective(item)
 
-    def handleDataRemoved(self, datum: object):
-        if isinstance(datum, NewPerspective):
-            self.removed_perspective(datum)
-        elif isinstance(datum, PlotItem):
-            plot_window = self._plot_windows.pop(datum, None)
+    def handleItemRemoved(self, item: object):
+        if isinstance(item, NewPerspective):
+            self.removed_perspective(item)
+        elif isinstance(item, PlotItem):
+            plot_window = self._plot_windows.pop(item, None)
             if plot_window is not None:
                 self.removed_plot(plot_window)
 
-    def handleDataChanged(self, datum: object):
-        if isinstance(datum, PlotItem):
-            self.showPlotItem(datum)
+    def handleItemChanged(self, item: object):
+        if isinstance(item, PlotItem):
+            self.showPlotItem(item)
 
     def showPlotItem(self, plot: PlotItem):
         """Show plot in a new window, replacing the window previously showing it."""
@@ -313,7 +313,7 @@ class GuiManager:
 
     @Slot()
     def current_index_perspective_changed(self):
-        new_selected  = self.filesWidget.tree_view.currentStoredDatum
+        new_selected  = self.filesWidget.tree_view.currentStoredItem
         if isinstance(new_selected, NewPerspective):
             # Need to find the sub window that contains that perspective
             sub_window_list: list[QMdiSubWindow] = self._workspace.workspace.subWindowList()
@@ -1717,7 +1717,7 @@ class GuiManager:
             raise AttributeError(msg)
 
         self.filesWidget.model.appendRow(new_item)
-        self._data_manager.add_data(new_datalist_item)
+        self._data_manager.add_item(new_datalist_item)
 
 
     def showPlotFromName(self, name):

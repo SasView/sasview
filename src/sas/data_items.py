@@ -6,7 +6,7 @@ from functools import partial
 from sasdata.data import SasData
 from sasdata.trend import NamedTrend
 
-from sas.data_references import DataReference, OwnedReference, ReferenceField, ReferenceList
+from sas.data_references import OwnedReference, Reference, ReferenceField, ReferenceList
 from sas.refactored_plotting.PlotModifiers import PlotModifier
 from sas.stored_item import ItemCategory, StoredItem
 
@@ -50,7 +50,7 @@ class FitItem(StoredItem):
     the fit is stored."""
     model_parameters: FitModelParameters
     curve: OwnedReference[SasDataItem] | None = ReferenceField()
-    data: DataReference[SasDataItem] | None = ReferenceField()
+    data: Reference[SasDataItem] | None = ReferenceField()
 
     @property
     def display_name(self) -> str:
@@ -68,8 +68,8 @@ class FitItem(StoredItem):
 @dataclass(eq=False)
 class PlotItem(StoredItem):
     """Description of a plot: what is plotted and how."""
-    data: DataReference[SasDataItem] | None = ReferenceField()
-    fit: DataReference[FitItem] | None = ReferenceField()
+    data: Reference[SasDataItem] | None = ReferenceField()
+    fit: Reference[FitItem] | None = ReferenceField()
     modifiers: ReferenceList[PlotModifier] = field(default_factory=partial(ReferenceList, required=False))
 
     @property

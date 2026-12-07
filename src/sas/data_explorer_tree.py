@@ -30,11 +30,11 @@ class DataExplorerTree(QTreeWidget):
     ) -> None:
         super().__init__(parent)
         self._data_manager = data_manager
-        self._data_manager.data_added.connect(self.addToTable)
-        self._data_manager.data_removed.connect(self.removeFromTable)
+        self._data_manager.item_added.connect(self.addToTable)
+        self._data_manager.item_removed.connect(self.removeFromTable)
         self._data_manager.reference_added.connect(self.addReference)
         self._data_manager.reference_removed.connect(self.removeReference)
-        self._data_manager.data_changed.connect(self.onDataChanged)
+        self._data_manager.item_changed.connect(self.onItemChanged)
         _ = self.view_data_activated.connect(self.showViewData)
 
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -165,7 +165,7 @@ class DataExplorerTree(QTreeWidget):
             item = item.parent()
         return True
 
-    def onDataChanged(self, datum: StoredItem):
+    def onItemChanged(self, datum: StoredItem):
         # Names depend on references, which holders only store after reference_added (e.g. "Plot of ...").
         self.updateNames()
 
@@ -175,11 +175,11 @@ class DataExplorerTree(QTreeWidget):
             item.setText(0, cast(StoredItem, item.data(0, Qt.ItemDataRole.UserRole)).display_name)
 
     def showContextMenu(self):
-        send_to = all([isinstance(datum, SasDataItem | TrendItem) for datum in self.currentStoredData])
-        view_data = len(self.currentStoredData) == 1 and isinstance(self.currentStoredData[0], SasDataItem)
-        make_trend = len(self.currentStoredData) > 1 and all([isinstance(datum, SasDataItem) for datum in self.currentStoredData])
-        plot = len(self.currentStoredData) == 1 and isinstance(self.currentStoredDatum, SasDataItem)
-        create_modifier = len(self.currentStoredData) == 1 and isinstance(self.currentStoredDatum, PlotItem)
+        send_to = all([isinstance(datum, SasDataItem | TrendItem) for datum in self.currentStoredItems])
+        view_data = len(self.currentStoredItems) == 1 and isinstance(self.currentStoredItems[0], SasDataItem)
+        make_trend = len(self.currentStoredItems) > 1 and all([isinstance(datum, SasDataItem) for datum in self.currentStoredItems])
+        plot = len(self.currentStoredItems) == 1 and isinstance(self.currentStoredItem, SasDataItem)
+        create_modifier = len(self.currentStoredItems) == 1 and isinstance(self.currentStoredItem, PlotItem)
         menu = DataExplorerMenu(self, self._data_manager, send_to, view_data, make_trend, plot, create_modifier)
         action = menu.exec(QCursor.pos())
         # Result will be None if the user exited the menu without selecting anything.
@@ -194,9 +194,9 @@ class DataExplorerTree(QTreeWidget):
                 self.view_data_activated.emit()
             case "send_to":
                 assert result.action_data is not None, "send_to actions always carry a perspective"
-                self.sendToPerspective(result.action_data, self.currentStoredData)
+                self.sendToPerspective(result.action_data, self.currentStoredItems)
             case "make_trend":
-                trend_data = cast(list[SasDataItem], self.currentStoredData)
+                trend_data = cast(list[SasDataItem], self.currentStoredItems)
                 trend_creation_dialog = TrendCreation([datum.sas_data for datum in trend_data],
                                                       self._data_manager.default_new_trend_name)
                 creation_result = trend_creation_dialog.exec()
@@ -209,8 +209,8 @@ class DataExplorerTree(QTreeWidget):
                 modifier_result = dialog.exec()
                 if modifier_result == QDialog.DialogCode.Accepted:
                     modifier = dialog.proposed_modifier
-                    self._data_manager.add_data(modifier)
-                    plot = cast(PlotItem, self.currentStoredDatum)
+                    self._data_manager.add_item(modifier)
+                    plot = cast(PlotItem, self.currentStoredItem)
                     plot.modifiers.append(self._data_manager.reference(plot, modifier, plot.modifiers.remove))
                     self._data_manager.notify_changed(plot)
 
@@ -235,19 +235,19 @@ class DataExplorerTree(QTreeWidget):
                 item.setData(0, Qt.ItemDataRole.ForegroundRole, None)
 
     def showViewData(self):
-        datum = cast(SasDataItem, self.currentStoredDatum)
+        datum = cast(SasDataItem, self.currentStoredItem)
         trends = self._data_manager.dependents_of(datum, TrendItem)
         viewer = DataViewer(datum.sas_data, trends[0].trend if trends else None)
         viewer.exec()
 
     @property
-    def currentStoredDatum(self) -> StoredItem | None:
-        if len(self.currentStoredData) == 0:
+    def currentStoredItem(self) -> StoredItem | None:
+        if len(self.currentStoredItems) == 0:
             return None
-        return self.currentStoredData[0]
+        return self.currentStoredItems[0]
 
     @property
-    def currentStoredData(self) -> list[StoredItem]:
+    def currentStoredItems(self) -> list[StoredItem]:
         # items = self.selectedItems()
         # for item in items:
         #     item.index
@@ -259,7 +259,7 @@ class DataExplorerTree(QTreeWidget):
 
     # Annoyingly, there is no way to get all the items in a tree. So we have to
     # do this recursively instead.
-    def setCurrentStoredDatum(
+    def setCurrentStoredItem(
         self, datum: StoredItem, root: QTreeWidgetItem | None = None
     ):
         if root is None:
@@ -269,4 +269,4 @@ class DataExplorerTree(QTreeWidget):
             if item_datum is datum:
                 self.setCurrentItem(item)
                 return
-            self.setCurrentStoredDatum(datum, item)
+            self.setCurrentStoredItem(datum, item)

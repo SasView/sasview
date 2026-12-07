@@ -132,7 +132,7 @@ class Perspective(QDialog, StoredItem, metaclass=_PerspectiveMeta):
 
     def onDone(self):
         if self._data_manager.is_stored(self):
-            self._data_manager.remove_data(self)
+            self._data_manager.remove_items(self)
         logging.info(f'Perspective {self.title} done.')
 
     def _rejectionReason(self, data: list[StoredItem]) -> str | None:

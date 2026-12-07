@@ -112,11 +112,11 @@ class NewDataExplorer(QWidget):
         # goes. Kept as a list so closing the target falls back to the previous one.
         self._recent_perspectives: list[Perspective] = []
         # Connected after the tree's own callbacks, so the tree is up to date when the Send state is refreshed.
-        self._data_manager.data_added.connect(self.onDataAdded)
-        self._data_manager.data_removed.connect(self.onDataRemoved)
-        self._data_manager.reference_added.connect(self.onStoredDataChanged)
-        self._data_manager.reference_removed.connect(self.onStoredDataChanged)
-        self._data_manager.data_changed.connect(self.onStoredDataChanged)
+        self._data_manager.item_added.connect(self.onItemAdded)
+        self._data_manager.item_removed.connect(self.onItemRemoved)
+        self._data_manager.reference_added.connect(self.onItemsChanged)
+        self._data_manager.reference_removed.connect(self.onItemsChanged)
+        self._data_manager.item_changed.connect(self.onItemsChanged)
         self.tree_view.itemSelectionChanged.connect(self.onSelectionChanged)
 
         self.layout.addLayout(self.add_data_row)
@@ -140,8 +140,8 @@ class NewDataExplorer(QWidget):
             return
         # TODO: Placeholder
         new_perspective_dialog = perspectives[to_add](self._data_manager)
-        number_perspective(new_perspective_dialog, self._data_manager.data_of_type(Perspective))
-        self._data_manager.add_data(new_perspective_dialog)
+        number_perspective(new_perspective_dialog, self._data_manager.items_of_type(Perspective))
+        self._data_manager.add_item(new_perspective_dialog)
         logging.info(to_add)
         self.add_perspective_button.setCurrentIndex(0)
 
@@ -155,25 +155,25 @@ class NewDataExplorer(QWidget):
         self._recent_perspectives.append(perspective)
         self.refreshSendState()
 
-    def onDataAdded(self, datum: object):
-        if isinstance(datum, Perspective):
-            self.setTargetPerspective(datum)
+    def onItemAdded(self, item: object):
+        if isinstance(item, Perspective):
+            self.setTargetPerspective(item)
         else:
             self.refreshSendState()
 
-    def onStoredDataChanged(self, datum: object, **kwargs: object):
-        # (Un)referencing data or changing it can change what may be sent.
+    def onItemsChanged(self, item: object, **kwargs: object):
+        # (Un)referencing items or changing them can change what may be sent.
         self.refreshSendState()
 
-    def onDataRemoved(self, datum: object):
+    def onItemRemoved(self, item: object):
         # Only perspectives can be Send targets.
-        if isinstance(datum, Perspective):
-            self._recent_perspectives = [p for p in self._recent_perspectives if p is not datum]
+        if isinstance(item, Perspective):
+            self._recent_perspectives = [p for p in self._recent_perspectives if p is not item]
         self.refreshSendState()
 
     @Slot()
     def onSelectionChanged(self):
-        selected = self.tree_view.currentStoredData
+        selected = self.tree_view.currentStoredItems
         if len(selected) == 1 and isinstance(selected[0], Perspective):
             self.setTargetPerspective(selected[0])
         else:
@@ -189,21 +189,21 @@ class NewDataExplorer(QWidget):
             return
         self.send_button.setToolTip(f"Send the selected data to {target.display_name}")
         # Mixed selections are rejected outright: everything selected must be accepted.
-        self.send_button.setEnabled(target.canAccept(self.tree_view.currentStoredData))
+        self.send_button.setEnabled(target.canAccept(self.tree_view.currentStoredItems))
 
     @Slot()
     def onSend(self):
         target = self.targetPerspective
         if target is None:
             return
-        self.tree_view.sendToPerspective(target, self.tree_view.currentStoredData)
+        self.tree_view.sendToPerspective(target, self.tree_view.currentStoredItems)
 
     @Slot()
     def onRemove(self):
         """Remove the selected items. Whatever can't do without them is removed
         too, after the user confirms it, so nothing is left using removed data."""
         selected: list[StoredItem] = []
-        for datum in self.tree_view.currentStoredData:
+        for datum in self.tree_view.currentStoredItems:
             if not any(datum is seen for seen in selected):
                 selected.append(datum)
         if not selected:
@@ -212,7 +212,7 @@ class NewDataExplorer(QWidget):
                     if not any(datum is seen for seen in selected)]
         if affected and not self.confirmRemoval(affected):
             return
-        self._data_manager.remove_data(*selected)
+        self._data_manager.remove_items(*selected)
 
     def confirmRemoval(self, affected: list[StoredItem]) -> bool:
         """Ask whether to go ahead, given that the affected items will be removed
@@ -227,10 +227,10 @@ class NewDataExplorer(QWidget):
 
     @Slot()
     def onPlot(self):
-        to_plot = self.tree_view.currentStoredDatum
+        to_plot = self.tree_view.currentStoredItem
         if isinstance(to_plot, SasDataItem):
             plot_object = PlotItem()
-            self._data_manager.add_data(plot_object)
+            self._data_manager.add_item(plot_object)
             plot_object.data = self._data_manager.reference(
                 plot_object, to_plot, lambda ref: setattr(plot_object, "data", None))
             self._data_manager.notify_changed(plot_object)
@@ -261,7 +261,7 @@ class NewDataExplorer(QWidget):
         clean_paths = self._get_files_from_directories(paths)
         measurements, failures = Importer().import_data(clean_paths)
         for measurement in measurements:
-            self._data_manager.add_data(SasDataItem(measurement))
+            self._data_manager.add_item(SasDataItem(measurement))
 
         if failures:
             message = "The following files could not be loaded:"
@@ -341,4 +341,4 @@ class NewDataExplorer(QWidget):
                 logging.error(err)
                 loaded = {}
             for datum in loaded.values():
-                self._data_manager.add_data(SasDataItem(datum))
+                self._data_manager.add_item(SasDataItem(datum))

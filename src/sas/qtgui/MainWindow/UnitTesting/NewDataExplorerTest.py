@@ -69,14 +69,14 @@ def manager():
 def load(manager: NewDataManager, *names: str) -> list[Sample]:
     samples = [Sample(name) for name in names]
     for sample in samples:
-        manager.add_data(sample)
+        manager.add_item(sample)
     return samples
 
 
 def open_perspective(manager: NewDataManager, **kwargs) -> SamplePerspective:
     perspective = SamplePerspective(manager, **kwargs)
-    number_perspective(perspective, manager.data_of_type(Perspective))
-    manager.add_data(perspective)
+    number_perspective(perspective, manager.items_of_type(Perspective))
+    manager.add_item(perspective)
     return perspective
 
 
@@ -159,7 +159,7 @@ class PerspectiveTest:
         perspective.done(0)
         assert not manager.is_stored(perspective)
         assert not manager.is_stored(plot)
-        assert manager.all_data == [sample]
+        assert manager.all_items == [sample]
 
     def testRemovingItsDataClosesIt(self, qapp, manager):
         (sample,) = load(manager, "sample")
@@ -167,10 +167,10 @@ class PerspectiveTest:
         perspective.acceptData(sample)
         plot = add_plot(manager, perspective, sample)
 
-        manager.remove_data(sample)
+        manager.remove_items(sample)
         assert not manager.is_stored(perspective)
         assert not manager.is_stored(plot)
-        assert manager.all_data == []
+        assert manager.all_items == []
 
     def testRemovingItsPlotKeepsIt(self, qapp, manager):
         (sample,) = load(manager, "sample")
@@ -179,21 +179,21 @@ class PerspectiveTest:
         plot = add_plot(manager, perspective, sample)
 
         assert manager.removal_of(plot) == [plot]
-        manager.remove_data(plot)
+        manager.remove_items(plot)
         assert not manager.is_stored(plot)
         assert perspective.associatedPlots == []
         assert perspective.associatedData == [sample]
-        assert manager.all_data == [sample, perspective]
+        assert manager.all_items == [sample, perspective]
 
     def testRemovingModifierKeepsPlot(self, qapp, manager):
         (sample,) = load(manager, "sample")
         perspective = open_perspective(manager)
         plot = add_plot(manager, perspective, sample)
         modifier = Sample("modifier")
-        manager.add_data(modifier)
+        manager.add_item(modifier)
         plot.modifiers.append(manager.reference(plot, modifier, plot.modifiers.remove))
 
-        manager.remove_data(modifier)
+        manager.remove_items(modifier)
         assert list(plot.modifiers) == []  # Drawing the plot goes through every modifier.
         assert perspective.associatedPlots == [plot]
 
@@ -203,7 +203,7 @@ class PerspectiveTest:
         plot, fit, curve = add_fit_plot(manager, perspective, sample)
 
         assert manager.removal_of(curve) == [curve]
-        manager.remove_data(curve)
+        manager.remove_items(curve)
         assert fit.curve is None
         assert plot.fit.get() is fit
         assert perspective.associatedPlots == [plot]
@@ -213,10 +213,10 @@ class PerspectiveTest:
         perspective = open_perspective(manager)
         plot, fit, curve = add_fit_plot(manager, perspective, sample)
 
-        manager.remove_data(sample)
+        manager.remove_items(sample)
         assert not any(manager.is_stored(obj) for obj in (plot, fit, curve))
         # It was never sent the data, it only showed the plot.
-        assert manager.all_data == [perspective]
+        assert manager.all_items == [perspective]
         assert perspective.associatedPlots == []
 
     def testClearPlotsRemovesThem(self, qapp, manager):
@@ -292,7 +292,7 @@ class ExplorerTreeTest:
         manager.register_owned(holder, owned, None)
         # Including when the holder's item is made after the references.
         outer = Sample("outer")
-        manager.add_data(outer)
+        manager.add_item(outer)
         manager.reference(outer, holder, None)
 
         for holder_item in items_showing(explorer, holder):
@@ -316,7 +316,7 @@ class ExplorerTreeTest:
     def testNameFollowsReferencesOnceFilledIn(self, explorer, manager):
         (sample,) = load(manager, "sample")
         plot = PlotItem()
-        manager.add_data(plot)
+        manager.add_item(plot)
         plot.data = manager.reference(plot, sample, lambda ref: setattr(plot, "data", None))
         manager.notify_changed(plot)
         (item,) = items_showing(explorer, plot)
@@ -358,7 +358,7 @@ class ExplorerRemoveTest:
         select(explorer, first)
         explorer.onRemove()
         assert confirmations == []
-        assert manager.all_data == [second]
+        assert manager.all_items == [second]
         assert items_showing(explorer, first) == []
 
     def testRemovingUsedDataAsksAboutItsUsers(self, explorer, manager, confirmations):
@@ -366,14 +366,14 @@ class ExplorerRemoveTest:
         perspective = open_perspective(manager)
         perspective.acceptData(sample)
         plot = PlotItem()
-        manager.add_data(plot)
+        manager.add_item(plot)
         plot.data = manager.reference(plot, sample, lambda ref: setattr(plot, "data", None))
 
         select(explorer, sample)
         explorer.onRemove()
         (affected,) = confirmations
         assert set(map(id, affected)) == {id(perspective), id(plot)}
-        assert manager.all_data == []
+        assert manager.all_items == []
         assert explorer.tree_view.dataItemCount() == 0
         assert explorer.targetPerspective is None
 
@@ -385,7 +385,7 @@ class ExplorerRemoveTest:
 
         select(explorer, sample)
         explorer.onRemove()
-        assert manager.all_data == [sample, perspective]
+        assert manager.all_items == [sample, perspective]
         assert perspective.associatedData == [sample]
 
     def testSelectedUsersAreNotListedAsAffected(self, explorer, manager, confirmations):
@@ -396,7 +396,7 @@ class ExplorerRemoveTest:
         select(explorer, first, perspective)
         explorer.onRemove()
         assert confirmations == []
-        assert manager.all_data == [second]
+        assert manager.all_items == [second]
 
 
 class ExplorerSendTest:
