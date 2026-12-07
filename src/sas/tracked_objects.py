@@ -1,6 +1,5 @@
-"""Non-GUI objects tracked by the data manager alongside the raw data. This
-module must not import Qt, as `sas.data_manager` imports it; the GUI shows
-these objects by listening to the data manager's signals."""
+"""Objects stored in the data manager alongside the loaded data, such as fits
+and plots."""
 from abc import ABC
 from dataclasses import dataclass, field
 from functools import partial

@@ -1,9 +1,4 @@
-"""Bookkeeping of the data loaded into SasView, and of which objects use which.
-An object (the holder) uses another tracked object (the target) through a
-`DataReference` (see `sas.data_references`), and stays tracked as long as
-anything references it; the explorer references each of its top-level items.
-This module must not depend on Qt, and the data manager must only be modified
-from the thread that created it (the GUI thread)."""
+"""The central storage of all data in SasView."""
 import logging
 import threading
 from typing import TypeVar, cast
@@ -52,11 +47,10 @@ class _Node:
 
 
 class NewDataManager:
-    """Tracks data and the references between them. The GUI follows it through
-    the blinker signals set up in `__init__`, whose sender is the object they
-    are about, so `connect(receiver, sender=obj)` listens to a single object.
-    Receivers are held weakly, so connect bound methods or functions, not
-    lambdas."""
+    """Stores all data in SasView. Changes are announced through the blinker
+    signals set up in `__init__`, whose sender is the object they are about, so
+    `connect(receiver, sender=obj)` listens to a single object. Receivers are
+    held weakly, so connect bound methods or functions, not lambdas."""
 
     def __init__(self):
         # The root's references are the top-level items of the explorer.
