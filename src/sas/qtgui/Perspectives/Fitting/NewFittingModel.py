@@ -1,3 +1,5 @@
+from sas.qtgui.Perspectives.Fitting.NewSasFitness import NewSasFitness
+from sasmodels.direct_model import call_kernel
 from sasdata.dataset_types import one_dim
 from bumps.fitproblem import FitProblem
 from bumps.curve import Curve
@@ -13,23 +15,26 @@ angstroms = symbol_lookup["Ang"]
 class NewFittingModel:
     _data: SasMeasurement
     _raw_model: KernelModel
-    _model_with_params: Model
+    params: dict[str, Quantity]
 
     def __init__(self, data: SasMeasurement, model_to_use: KernelModel):
         self._data = data
         self._raw_model = model_to_use
-        # TODO: Init _model_with_params with the default parameters. We need to
-        # get this from `model_to_use` somehow.
+        # TODO: Init with default parameters for `_raw_model`. Need to fetch
+        # this from somewhere.
+        self.params = {}
 
     def set_parameter(param_name: str, new_value: Quantity):
         raise NotImplementedError()
 
     def do_fit(self) -> SasMeasurement:
-        def model_fn(q):
-            raise NotImplementedError()
+        calculator = self._raw_model.make_kernel(self._data.abscissae.axes[0].value)
+        fitness = NewSasFitness(self._data, calculator)
 
-        curve = Curve(model_fn, self._data.abscissae.axes[0].value, self._data.ordinate.value)
-        problem = FitProblem(curve)
+        def model_fn(_, **kwargs):
+            return call_kernel(calculator, kwargs)
+
+        problem = FitProblem(fitness)
         # TODO: Get fitter from config (or through constructor)
         # TODO: Do stuff with the results as well.
         fit(problem, method="lm")
