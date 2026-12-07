@@ -1,0 +1,30 @@
+from sasmodels.direct_model import call_kernel
+from bumps.parameter import Parameter
+from sasmodels.kernel import Kernel
+from sasdata.data import SasMeasurement
+import numpy as np
+import numpy.typing as npt
+
+
+class NewSasFitness:
+    _data: SasMeasurement
+    _calculator: Kernel
+    _pars: list[Parameter]
+
+    def __init__(self, data: SasMeasurement, calculator: Kernel):
+        self._data = data
+        self._calculator = calculator
+
+    def parameters(self) -> list[Parameter]:
+        return self._pars
+
+    def numpoints(self) -> int:
+        return len(self._data.ordinate.value)
+
+    def residuals(self) -> npt.NDArray[np.floating]:
+        theory = call_kernel(self._calculator, {p.name: p.value for p in self._pars})
+        return (theory - self._data.ordinate) / self._data.ordinate.standard_error
+
+    def nllf(self) -> float:
+        r = self.residuals()
+        return 0.5 * np.sum(r**2)
