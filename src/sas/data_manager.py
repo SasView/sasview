@@ -3,11 +3,17 @@ which.
 
 Objects are tracked with `shared_ptr`-like semantics. An object (the holder)
 using another tracked object (the target) does so through a `DataReference`,
-obtained from `NewDataManager.reference` and kept as one of the holder's
-fields. The data explorer itself holds a reference to every top-level item. An
-object stays tracked as long as anything references it. Once nothing does, it
-is destroyed, releasing its own references in turn. Callers only deal with
-their own objects and references, never with how the data manager stores them.
+obtained from `NewDataManager.reference` and kept in one of the holder's
+`ReferenceField`s or `ReferenceList`s (see `sas.data_references`), which
+release it when it is replaced or removed. The data explorer itself holds a
+reference to every top-level item. An object stays tracked as long as anything
+references it. Once nothing does, it is destroyed, releasing its own references
+in turn. Callers only deal with their own objects and references, never with
+how the data manager stores them.
+
+Objects that belong to another tracked object rather than to the explorer, such
+as a perspective's result plots, are tracked with `NewDataManager.reference_new`
+instead of `add_data`, so they die with their holder.
 
 Values owned by a single object, which are never shared or shown in the
 explorer, are kept as plain fields rather than references.
@@ -27,6 +33,7 @@ from blinker import Signal
 from sasdata.data import SasData, SasMeasurement
 from sasdata.trend import Trend
 
+from sas.data_references import DataReference
 from sas.refactored_plotting.PlotModifiers import PlotModifier
 from sas.tracked_objects import TrackedFit, TrackedPlot
 
@@ -62,37 +69,6 @@ class _Node:
         self.references: list[DataReference] = []
         # The references to this node.
         self.dependents: list[DataReference] = []
-
-
-class DataReference[T]:
-    """A handle through which a holder uses a tracked object (the target),
-    keeping it alive. Obtained from `NewDataManager.reference`. Release it once
-    the holder no longer needs the target; all of a holder's references are
-    released automatically when the holder itself is destroyed."""
-    __slots__ = ("_manager", "_holder", "_target", "_released")
-
-    def __init__(self, manager: "NewDataManager", holder: _Node, target: _Node):
-        self._manager = manager
-        self._holder = holder
-        self._target = target
-        self._released = False
-
-    def get(self) -> T:
-        if self._released:
-            raise ValueError("This reference has been released.")
-        return self._target.data
-
-    @property
-    def released(self) -> bool:
-        return self._released
-
-    def __bool__(self) -> bool:
-        """False once released, so `if ref:` checks whether it can be used."""
-        return not self._released
-
-    def release(self):
-        if not self._released:
-            self._manager._release(self)
 
 
 class NewDataManager:
@@ -217,6 +193,17 @@ class NewDataManager:
         ref = self._link(holder_node, target_node)
         _send(self.reference_added, holder, target=target)
         return ref
+
+    def reference_new[U](self, holder: object, target: U) -> DataReference[U]:
+        """Start tracking target, and return a new reference through which
+        holder uses it. Unlike `add_data`, target isn't added to the top level
+        of the explorer, so it is destroyed along with its last holder. holder
+        must already be tracked, and target must not be."""
+        if self.is_tracked(target):
+            raise ValueError(f"{target!r} is already tracked by the data manager.")
+        self._node(holder)
+        self._nodes[id(target)] = _Node(target)
+        return self.reference(holder, target)
 
     def notify_changed(self, data: object):
         """Tell everything displaying data that it should be updated."""

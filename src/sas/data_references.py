@@ -1,0 +1,136 @@
+"""The holder's side of the data manager: handles to tracked objects, and the
+attributes that hold them.
+
+A holder uses a tracked object (the target) through a `DataReference`, obtained
+from `NewDataManager.reference`. The data manager keeps its own record of every
+reference, so dropping the handle does nothing: it is only released when
+`release()` is called on it, or when its holder is destroyed. To make that hard
+to get wrong, keep handles in a `ReferenceField` or a `ReferenceList`, which
+release a handle as soon as it is replaced or removed.
+
+This module must not depend on Qt, nor import `sas.data_manager` at runtime
+(`sas.data_manager` imports `sas.tracked_objects`, which imports this module).
+"""
+from collections.abc import Iterable, MutableSequence
+from typing import TYPE_CHECKING, Any, overload
+
+if TYPE_CHECKING:
+    from sas.data_manager import NewDataManager, _Node
+
+
+class DataReference[T]:
+    """A handle through which a holder uses a tracked object (the target),
+    keeping it alive. Obtained from `NewDataManager.reference`. Release it once
+    the holder no longer needs the target; all of a holder's references are
+    released automatically when the holder itself is destroyed."""
+    __slots__ = ("_manager", "_holder", "_target", "_released")
+
+    def __init__(self, manager: "NewDataManager", holder: "_Node", target: "_Node"):
+        self._manager = manager
+        self._holder = holder
+        self._target = target
+        self._released = False
+
+    def get(self) -> T:
+        if self._released:
+            raise ValueError("This reference has been released.")
+        return self._target.data
+
+    @property
+    def released(self) -> bool:
+        return self._released
+
+    def __bool__(self) -> bool:
+        """False once released, so `if ref:` checks whether it can be used."""
+        return not self._released
+
+    def release(self):
+        if not self._released:
+            self._manager._release(self)
+
+
+class ReferenceField:
+    """An attribute holding a `DataReference`, or None. Assigning to it releases
+    the reference it replaces, so a holder can't keep its old target alive by
+    accident:
+
+        class Plot:
+            data = ReferenceField()
+
+        plot.data = manager.reference(plot, d1)
+        plot.data = manager.reference(plot, d2)  # releases the reference to d1
+        plot.data = None                         # releases the reference to d2
+
+    It can also be used as the default of a dataclass field, which then defaults
+    to None:
+
+        data: DataReference[SasData] | None = ReferenceField()
+    """
+
+    def __set_name__(self, owner: type, name: str):
+        self._attribute = f"_{name}_reference"
+
+    @overload
+    def __get__(self, instance: None, owner: type | None = None) -> None: ...
+    @overload
+    def __get__(self, instance: object, owner: type | None = None) -> DataReference | None: ...
+    def __get__(self, instance: object | None, owner: type | None = None) -> DataReference | None:
+        if instance is None:
+            # Accessed on the class: the default, as used by dataclasses.
+            return None
+        return getattr(instance, self._attribute, None)
+
+    def __set__(self, instance: object, value: DataReference | None):
+        old = getattr(instance, self._attribute, None)
+        setattr(instance, self._attribute, value)
+        if old is not None and old is not value:
+            old.release()
+
+
+class ReferenceList[T](MutableSequence[DataReference[T]]):
+    """A list of `DataReference`s that releases every reference removed from it,
+    whether by `remove`, `pop`, `del`, `clear` or by being replaced."""
+
+    def __init__(self, references: Iterable[DataReference[T]] = ()):
+        self._references = list(references)
+
+    @property
+    def targets(self) -> list[T]:
+        """The targets of the references that haven't been released."""
+        return [ref.get() for ref in self._references if ref]
+
+    def release(self):
+        """Release all the references, leaving the list empty."""
+        self.clear()
+
+    def _releaseDropped(self, dropped: Iterable[DataReference[T]]):
+        for ref in dropped:
+            # The same reference may still be in the list at another index.
+            if not any(ref is kept for kept in self._references):
+                ref.release()
+
+    def __len__(self) -> int:
+        return len(self._references)
+
+    @overload
+    def __getitem__(self, index: int) -> DataReference[T]: ...
+    @overload
+    def __getitem__(self, index: slice) -> list[DataReference[T]]: ...
+    def __getitem__(self, index: Any) -> Any:
+        return self._references[index]
+
+    def __setitem__(self, index: Any, value: Any):
+        old = self._references[index]
+        self._references[index] = value
+        self._releaseDropped(old if isinstance(index, slice) else [old])
+
+    def __delitem__(self, index: int | slice):
+        old = self._references[index]
+        del self._references[index]
+        self._releaseDropped(old if isinstance(index, slice) else [old])
+
+    def insert(self, index: int, value: DataReference[T]):
+        self._references.insert(index, value)
+
+    def __repr__(self) -> str:
+        return f"ReferenceList({self._references!r})"

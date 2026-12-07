@@ -1,7 +1,8 @@
 """Non-GUI objects tracked by the data manager alongside the raw data.
 
 Like any other user of the data manager, these hold the tracked objects they
-use through `DataReference` fields. Values only they own are plain fields.
+use through `DataReference`s, kept in a `ReferenceField` or `ReferenceList`.
+Values only they own are plain fields.
 
 This module must stay free of Qt imports, as it is imported by
 :mod:`sas.data_manager`. The windows displaying these objects are managed by
@@ -9,14 +10,11 @@ the GUI, which listens to the data manager's hooks.
 """
 from abc import ABC
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
 
 from sasdata.data import SasData, SasMeasurement
 
+from sas.data_references import DataReference, ReferenceField, ReferenceList
 from sas.refactored_plotting.PlotModifiers import PlotModifier
-
-if TYPE_CHECKING:
-    from sas.data_manager import DataReference
 
 
 class FitModelParameters(ABC):
@@ -31,7 +29,7 @@ class TrackedFit:
     model_parameters: FitModelParameters
     # The fitted curve, owned by this object.
     fit: SasMeasurement
-    data: "DataReference[SasData] | None" = None
+    data: DataReference[SasData] | None = ReferenceField()
 
     @property
     def formatName(self) -> str:
@@ -48,9 +46,9 @@ class TrackedPlot:
     """Description of a plot: what is plotted and how. The window showing it is
     created by the GUI; call `DataManager.notify_changed` on this object to
     have it (re)drawn."""
-    data: "DataReference[SasMeasurement] | None" = None
-    fit: "DataReference[TrackedFit] | None" = None
-    modifiers: "list[DataReference[PlotModifier]]" = field(default_factory=list)
+    data: DataReference[SasMeasurement] | None = ReferenceField()
+    fit: DataReference[TrackedFit] | None = ReferenceField()
+    modifiers: ReferenceList[PlotModifier] = field(default_factory=ReferenceList)
 
     @property
     def formatName(self) -> str:

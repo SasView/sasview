@@ -10,10 +10,11 @@ from PySide6.QtWidgets import QDialog, QWidget
 from sasdata.data import SasData, SasMeasurement
 from sasdata.dataset_types import DatasetType
 
+from sas.data_references import ReferenceList
 from sas.tracked_objects import TrackedPlot
 
 if TYPE_CHECKING:
-    from sas.data_manager import DataReference, TrackedData
+    from sas.data_manager import TrackedData
     from sas.data_manager import NewDataManager as DataManager
 
 # What a perspective can accept, written in one of two ways:
@@ -56,8 +57,8 @@ class Perspective(QDialog):
         self._data_manager = data_manager
         self.perspective_number: int = -1 # Assigned by number_perspective.
         # The data sent to this perspective, and the plots it shows.
-        self._data_references: list["DataReference[TrackedData]"] = []
-        self._plot_references: list["DataReference[TrackedPlot]"] = []
+        self._data_references: ReferenceList["TrackedData"] = ReferenceList()
+        self._plot_references: ReferenceList[TrackedPlot] = ReferenceList()
         self.finished.connect(self.onDone)
 
     @property
@@ -178,13 +179,21 @@ class Perspective(QDialog):
             handler(datum)
 
     def addPlot(self, plot: TrackedPlot):
-        """Show plot as one of this perspective's plots."""
-        self._plot_references.append(self._data_manager.reference(self, plot))
+        """Show a new plot as one of this perspective's plots. The plot belongs
+        to the perspective, so it is destroyed (and its window closed) along with
+        the perspective, or by `clearPlots`. It must not be tracked yet; fill in
+        its references after adding it."""
+        self._plot_references.append(self._data_manager.reference_new(self, plot))
+
+    def clearPlots(self):
+        """Stop showing this perspective's plots, e.g. before replacing them
+        with new results."""
+        self._plot_references.clear()
 
     @property
     def associatedData(self) -> list["TrackedData"]:
         """The data sent to this perspective."""
-        return [ref.get() for ref in self._data_references if ref]
+        return self._data_references.targets
 
     def _singleAssociatedItemOfType(self, expected_type: type) -> "TrackedData | None":
         if [data_format for data_format, _ in self.accepted_data] != [expected_type] or self.supports_multiple_data:
@@ -203,7 +212,7 @@ class Perspective(QDialog):
 
     @property
     def associatedPlots(self) -> list[TrackedPlot]:
-        return [ref.get() for ref in self._plot_references if ref]
+        return self._plot_references.targets
 
 class Theory:
     # TODO: Need to put stuff here that is unique to Theory. Right now, looking
