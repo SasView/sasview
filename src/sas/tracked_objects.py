@@ -1,5 +1,4 @@
-"""Objects stored in the data manager alongside the loaded data, such as fits
-and plots."""
+"""Objects stored in the data manager alongside the loaded data, such as fits and plots."""
 from abc import ABC
 from dataclasses import dataclass, field
 from functools import partial
@@ -14,15 +13,12 @@ class FitModelParameters(ABC):
     pass
 
 
-# eq=False keeps identity based equality and hashing: two fits with the same
-# values are still different objects.
-@dataclass(eq=False)
+@dataclass(eq=False)  # Identity based equality and hashing: two fits with the same values are still different objects.
 class TrackedFit:
-    """The result of fitting a model to data (or a theory, without data). Fill
-    in its curve with `register_owned` once the fit is stored."""
+    """The result of fitting a model to data (or a theory, without data). Fill in its curve with `register_owned` once
+    the fit is stored."""
     model_parameters: FitModelParameters
-    # The fitted curve, which the fit can't do without.
-    curve: OwnedReference[SasMeasurement] | None = ReferenceField(required=True)
+    curve: OwnedReference[SasMeasurement] | None = ReferenceField(required=True)  # The fit can't do without its curve.
     data: DataReference[SasData] | None = ReferenceField()
 
     @property
@@ -30,8 +26,7 @@ class TrackedFit:
         if self.data:
             return f"Fit of {self.data.get().name}"
         else:
-            # TODO: Could potentially return a more elaborate name of what the
-            # theory object is about.
+            # TODO: Could potentially return a more elaborate name of what the theory object is about.
             return "Theory"
 
 

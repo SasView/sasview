@@ -99,7 +99,7 @@ class ReferenceTest:
         ref.release()
         assert not manager.is_tracked(owned)
         assert not ref
-        with pytest.raises(ValueError):
+        with pytest.raises(AssertionError):
             ref.get()
 
     def testReleaseIsIdempotent(self, manager, events):
@@ -217,7 +217,7 @@ class RemovalTest:
         manager.remove_data(first, second)
         assert manager.all_data == [holder]
         assert not holder.data
-        assert holder.items.targets == []
+        assert len(holder.items) == 0 and list(holder.items) == []
 
     def testSurvivingHolderShieldsItsUsers(self, manager):
         outer, holder = tracked(manager, "outer", "holder")

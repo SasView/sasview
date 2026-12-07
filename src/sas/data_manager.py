@@ -14,16 +14,15 @@ from sas.tracked_objects import TrackedFit, TrackedPlot
 
 logger = logging.getLogger(__name__)
 
-# The data types the data manager knows about. It also stores other objects,
-# such as perspectives, without looking into them.
+# The data types the data manager knows about. It also stores other objects, such as perspectives, without looking into them.
 TrackedData = SasData | SasMeasurement | Trend | TrackedFit | TrackedPlot | PlotModifier
 
 T = TypeVar('T')
 
 
 def _send(signal: Signal, sender: object, **kwargs: object):
-    """Like `signal.send`, but exceptions raised by receivers are logged, so a
-    failing receiver interrupts neither the other receivers nor the update."""
+    """Like `signal.send`, but exceptions raised by receivers are logged, so a failing receiver interrupts neither the
+    other receivers nor the update."""
     for receiver in signal.receivers_for(sender):
         try:
             receiver(sender, **kwargs)
@@ -32,44 +31,32 @@ def _send(signal: Signal, sender: object, **kwargs: object):
 
 
 class _Node:
-    """A stored object, with the references from and to it. Only modified
-    through `NewDataManager._link` and `_unlink`, which keep both sides
-    consistent."""
+    """A stored object, with the references from and to it. Only modified through `NewDataManager._link` and `_unlink`,
+    which keep both sides consistent."""
     __slots__ = ("data", "references", "dependents")
 
     def __init__(self, data: object):
         self.data = data
-        # The references this node holds, in the order they were made.
-        self.references: list[DataReference] = []
-        # The references to this node.
-        self.dependents: list[DataReference] = []
+        self.references: list[DataReference] = []  # The references this node holds, in the order they were made.
+        self.dependents: list[DataReference] = []  # The references to this node.
 
 
 class NewDataManager:
-    """Stores all data in SasView. Changes are announced through the blinker
-    signals set up in `__init__`, whose sender is the object they are about, so
-    `connect(receiver, sender=obj)` listens to a single object. Receivers are
-    held weakly, so connect bound methods or functions, not lambdas."""
+    """Stores all data in SasView. Changes are announced through the blinker signals set up in `__init__`, whose sender
+    is the object they are about, so `connect(receiver, sender=obj)` listens to a single object. Receivers are held
+    weakly, so connect bound methods or functions, not lambdas."""
 
     def __init__(self):
-        # The root references each top-level item.
-        self._root = _Node(None)
-        # Keyed by id, since stored objects aren't necessarily hashable. The
-        # nodes keep the objects alive, so ids can't be reused while stored.
+        self._root = _Node(None)  # References each top-level item.
+        # Keyed by id, since stored objects aren't necessarily hashable. The nodes keep the objects alive, so ids aren't reused.
         self._nodes: dict[int, _Node] = {}
-        # The only thread allowed to modify the data manager.
-        self._thread_id = threading.get_ident()
+        self._thread_id = threading.get_ident()  # The only thread allowed to modify the data manager.
 
-        # (datum): datum was added to the top level.
-        self.data_added = Signal()
-        # (datum): datum was removed, after the references it held were released.
-        self.data_removed = Signal()
-        # (holder, target=target): holder now references target.
-        self.reference_added = Signal()
-        # (holder, target=target): holder no longer references target.
-        self.reference_removed = Signal()
-        # (datum): datum changed.
-        self.data_changed = Signal()
+        self.data_added = Signal()  # (datum): datum was added to the top level.
+        self.data_removed = Signal()  # (datum): datum was removed, after the references it held were released.
+        self.reference_added = Signal()  # (holder, target=target): holder now references target.
+        self.reference_removed = Signal()  # (holder, target=target): holder no longer references target.
+        self.data_changed = Signal()  # (datum): datum changed.
 
     # Internals
 
@@ -116,8 +103,7 @@ class NewDataManager:
     def _release(self, ref: DataReference):
         self._assert_owning_thread()
         self._unlink(ref)
-        # Only remove_data releases root references, and the target is then
-        # always unused, so data_removed follows.
+        # Only remove_data releases root references, and the target is then always unused, so data_removed follows.
         if ref._holder is not self._root:
             _send(self.reference_removed, ref._holder.data, target=ref._target.data)
         self._remove_if_unused(ref._target)
@@ -144,9 +130,8 @@ class NewDataManager:
         _send(self.data_added, data)
 
     def remove_data(self, *data: object):
-        """Remove data, along with every holder that requires something removed
-        (see `removal_of`) and whatever only removed objects used. Other holders
-        lose their references to it, and are sent `data_changed`."""
+        """Remove data, along with every holder that requires something removed (see `removal_of`) and whatever only
+        removed objects used. Other holders lose their references to it, and are sent `data_changed`."""
         self._assert_owning_thread()
         removed = self._removal([self._node(datum) for datum in data])
         removed_ids = {id(node) for node in removed}
@@ -165,8 +150,7 @@ class NewDataManager:
         # Users come first, so each object is unused by the time it is removed.
         for node in removed:
             if self._nodes.get(id(node.data)) is not node:
-                # Already removed, along with something removed before it.
-                continue
+                continue  # Already removed, along with something removed before it.
             root_reference = self._root_reference(node)
             if root_reference is not None:
                 self._release(root_reference)
@@ -178,9 +162,8 @@ class NewDataManager:
             self.notify_changed(survivor.data)
 
     def removal_of(self, *data: object) -> list[object]:
-        """What `remove_data(*data)` would remove: data, and every holder that
-        requires something removed (see `DataReference.required`), users before
-        the objects they use. Nothing is changed."""
+        """What `remove_data(*data)` would remove: data, and every holder that requires something removed (see
+        `DataReference.required`), users before the objects they use. Nothing is changed."""
         return [node.data for node in self._removal([self._node(datum) for datum in data])]
 
     def _removal(self, nodes: list[_Node]) -> list[_Node]:
@@ -202,8 +185,7 @@ class NewDataManager:
             if id(node) in visited:
                 return
             visited.add(id(node))
-            # References can't form cycles, so this ends, and puts every
-            # removed holder of a node before the node itself.
+            # References can't form cycles, so this ends, and puts every removed holder of a node before the node itself.
             for ref in node.dependents:
                 if id(ref._holder) in removed:
                     visit(ref._holder)
@@ -214,14 +196,13 @@ class NewDataManager:
         return ordered
 
     def reference[U](self, holder: object, target: U) -> DataReference[U]:
-        """A new reference through which holder borrows target, both already
-        stored. Call `notify_changed(holder)` once holder has stored it."""
+        """A new reference through which holder borrows target, both already stored. Call `notify_changed(holder)` once
+        holder has stored it."""
         return self._reference(holder, target, DataReference)
 
     def register_owned[U](self, holder: object, target: U) -> OwnedReference[U]:
-        """Store target, a new object, as part of holder, and return the
-        reference through which holder owns it. target is removed along with its
-        last holder. Use `reference` for objects that are already stored."""
+        """Store target, a new object, as part of holder, and return the reference through which holder owns it. target
+        is removed along with its last holder. Use `reference` for objects that are already stored."""
         self._assert_owning_thread()
         if self.is_tracked(target):
             raise ValueError(f"{target!r} is already tracked by the data manager.")
@@ -233,8 +214,7 @@ class NewDataManager:
         self._assert_owning_thread()
         holder_node = self._node(holder)
         target_node = self._node(target)
-        # A cycle would keep its members alive forever.
-        if self._reaches(target_node, holder_node):
+        if self._reaches(target_node, holder_node):  # A cycle would keep its members alive forever.
             raise ValueError(f"{target!r} already depends on {holder!r}.")
         ref = self._link(holder_node, target_node, kind)
         _send(self.reference_added, holder, target=target)
@@ -246,8 +226,8 @@ class NewDataManager:
         _send(self.data_changed, data)
 
     def register_trend(self, trend: Trend):
-        """Store trend at the top level, borrowing its data. Trends can't hold
-        references themselves, so only the data manager keeps them."""
+        """Store trend at the top level, borrowing its data. Trends can't hold references themselves, so only the data
+        manager keeps them."""
         self.add_data(trend)
         for datum in trend.data:
             self.reference(trend, datum)
@@ -280,8 +260,7 @@ class NewDataManager:
                 if ref._holder is not self._root and isinstance(ref._holder.data, of_type)]
 
     def all_dependents_of(self, target: object, of_type: type[T] = object) -> list[T]:
-        """The objects of type of_type which use target, directly or through
-        other objects. Each object comes before the objects it uses."""
+        """The objects of type of_type which use target, directly or through other objects, each before the ones it uses."""
         node = self._nodes.get(id(target))
         if node is None:
             return []
@@ -293,8 +272,7 @@ class NewDataManager:
                 holder = ref._holder
                 if holder is not self._root and id(holder) not in visited:
                     visited.add(id(holder))
-                    # References can't form cycles, so this ends, and puts
-                    # every holder of a node before the node itself.
+                    # References can't form cycles, so this ends, and puts every holder of a node before the node itself.
                     visit(holder)
                     ordered.append(holder)
 

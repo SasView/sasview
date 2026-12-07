@@ -173,7 +173,7 @@ class PerspectiveTest:
         plot.modifiers.append(manager.reference(plot, modifier))
 
         manager.remove_data(modifier)
-        assert plot.modifiers.targets == []
+        assert list(plot.modifiers) == []  # Drawing the plot goes through every modifier.
         assert perspective.associatedPlots == [plot]
 
     def testRemovingFitCurveRemovesFitButKeepsPlot(self, qapp, manager):
