@@ -116,18 +116,27 @@ class PerspectiveTest:
             perspective.acceptData(sample)
         assert perspective.associatedData == []
 
-    def testClosingDestroysPlotsAndDataOnlyItUses(self, qapp, manager):
-        loaded, sent_then_removed = load(manager, "loaded", "sent then removed")
+    def testClosingDestroysItsPlotsButKeepsData(self, qapp, manager):
+        (sample,) = load(manager, "sample")
         perspective = open_perspective(manager)
-        perspective.acceptData([loaded, sent_then_removed])
-        manager.remove_data(sent_then_removed)
-        plot = add_plot(manager, perspective, loaded)
+        perspective.acceptData(sample)
+        plot = add_plot(manager, perspective, sample)
 
         perspective.done(0)
         assert not manager.is_tracked(perspective)
         assert not manager.is_tracked(plot)
-        assert not manager.is_tracked(sent_then_removed)
-        assert manager.all_data == [loaded]
+        assert manager.all_data == [sample]
+
+    def testRemovingItsDataClosesIt(self, qapp, manager):
+        (sample,) = load(manager, "sample")
+        perspective = open_perspective(manager)
+        perspective.acceptData(sample)
+        plot = add_plot(manager, perspective, sample)
+
+        manager.remove_data(sample)
+        assert not manager.is_tracked(perspective)
+        assert not manager.is_tracked(plot)
+        assert manager.all_data == []
 
     def testClearPlotsDestroysThem(self, qapp, manager):
         (sample,) = load(manager, "sample")
@@ -204,14 +213,6 @@ class ExplorerTreeTest:
         (item,) = items_showing(explorer, plot)
         assert item.text(0) == "Plot of sample"
 
-    def testRemovedDataStaysUnderItsUser(self, explorer, manager):
-        (sample,) = load(manager, "sample")
-        perspective = open_perspective(manager)
-        perspective.acceptData(sample)
-        manager.remove_data(sample)
-        (item,) = items_showing(explorer, sample)
-        assert item.parent().data(0, Qt.ItemDataRole.UserRole) is perspective
-
     def testFilterHidesNewChildrenOfHiddenTypes(self, explorer, manager):
         (sample,) = load(manager, "sample")
         perspective = open_perspective(manager)
@@ -221,6 +222,69 @@ class ExplorerTreeTest:
 
         explorer.tree_view.setShownTypes(set(FILTER_TYPES))
         assert not any(item.isHidden() for item in items_showing(explorer, sample))
+
+
+class ExplorerRemoveTest:
+    @pytest.fixture
+    def confirmations(self, explorer, monkeypatch):
+        """The lists of affected items the user is asked about. Answers yes
+        unless `confirmations.answer` is set to False."""
+        class Confirmations(list):
+            answer = True
+
+        asked = Confirmations()
+
+        def confirm(affected):
+            asked.append(affected)
+            return asked.answer
+
+        monkeypatch.setattr(explorer, "confirmRemoval", confirm)
+        return asked
+
+    def testRemovingUnusedDataDoesNotAsk(self, explorer, manager, confirmations):
+        first, second = load(manager, "first", "second")
+        select(explorer, first)
+        explorer.onRemove()
+        assert confirmations == []
+        assert manager.all_data == [second]
+        assert items_showing(explorer, first) == []
+
+    def testRemovingUsedDataAsksAboutItsUsers(self, explorer, manager, confirmations):
+        (sample,) = load(manager, "sample")
+        perspective = open_perspective(manager)
+        perspective.acceptData(sample)
+        plot = TrackedPlot()
+        manager.add_data(plot)
+        plot.data = manager.reference(plot, sample)
+
+        select(explorer, sample)
+        explorer.onRemove()
+        (affected,) = confirmations
+        assert set(map(id, affected)) == {id(perspective), id(plot)}
+        assert manager.all_data == []
+        assert explorer.tree_view.dataItemCount() == 0
+        assert explorer.targetPerspective is None
+
+    def testDecliningRemovesNothing(self, explorer, manager, confirmations):
+        (sample,) = load(manager, "sample")
+        perspective = open_perspective(manager)
+        perspective.acceptData(sample)
+        confirmations.answer = False
+
+        select(explorer, sample)
+        explorer.onRemove()
+        assert manager.all_data == [sample, perspective]
+        assert perspective.associatedData == [sample]
+
+    def testSelectedUsersAreNotListedAsAffected(self, explorer, manager, confirmations):
+        first, second = load(manager, "first", "second")
+        perspective = open_perspective(manager)
+        perspective.acceptData([first, second])
+
+        select(explorer, first, perspective)
+        explorer.onRemove()
+        assert confirmations == []
+        assert manager.all_data == [second]
 
 
 class ExplorerSendTest:

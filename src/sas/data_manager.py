@@ -8,7 +8,8 @@ obtained from `NewDataManager.reference` and kept in one of the holder's
 release it when it is replaced or removed. The data explorer itself holds a
 reference to every top-level item. An object stays tracked as long as anything
 references it. Once nothing does, it is destroyed, releasing its own references
-in turn. Callers only deal with their own objects and references, never with
+in turn. Removing an object with `remove_data` also removes everything that
+uses it, so nothing ever references removed data. Callers only deal with their own objects and references, never with
 how the data manager stores them.
 
 Objects that belong to another tracked object rather than to the explorer, such
@@ -83,7 +84,7 @@ class NewDataManager:
     not lambdas (which would be garbage collected straight away).
         data_added(datum): datum was added to the top level of the explorer.
         data_removed(datum): datum was removed from the top level of the
-            explorer. It stays tracked as long as anything references it.
+            explorer. data_destroyed follows.
         reference_added(holder, target=target): holder now references target.
         reference_removed(holder, target=target): holder no longer references
             target.
@@ -185,15 +186,22 @@ class NewDataManager:
         _send(self.data_added, data)
 
     def remove_data(self, data: object):
-        """Remove data from the top level of the explorer. It is destroyed once
-        nothing else references it."""
+        """Remove data, along with everything that uses it (see
+        `all_dependents_of`), so nothing is left referencing removed data.
+        Whatever only the removed objects referenced is destroyed as well."""
         self._assert_owning_thread()
-        node = self._node(data)
-        root_reference = self._root_reference(node)
-        if root_reference is not None:
-            self._release(root_reference)
-        else:
-            self._destroy_if_unused(node)
+        self._node(data)
+        # Users come first, so each object is unused by the time it is removed.
+        for obj in [*self.all_dependents_of(data), data]:
+            node = self._nodes.get(id(obj))
+            if node is None:
+                # Already destroyed, along with something removed before it.
+                continue
+            root_reference = self._root_reference(node)
+            if root_reference is not None:
+                self._release(root_reference)
+            else:
+                self._destroy_if_unused(node)
 
     def reference[U](self, holder: object, target: U) -> DataReference[U]:
         """A new reference through which holder uses target. Both must already
@@ -256,6 +264,29 @@ class NewDataManager:
             return []
         return [ref._holder.data for ref in node.dependents
                 if ref._holder is not self._root and isinstance(ref._holder.data, of_type)]
+
+    def all_dependents_of(self, target: object, of_type: type[T] = object) -> list[T]:
+        """The objects of type of_type which use target, directly or through
+        other objects: what `remove_data(target)` removes along with it. Each
+        object comes before the objects it uses."""
+        node = self._nodes.get(id(target))
+        if node is None:
+            return []
+        ordered: list[_Node] = []
+        visited: set[int] = set()
+
+        def visit(node: _Node):
+            for ref in node.dependents:
+                holder = ref._holder
+                if holder is not self._root and id(holder) not in visited:
+                    visited.add(id(holder))
+                    # References can't form cycles, so this ends, and puts
+                    # every holder of a node before the node itself.
+                    visit(holder)
+                    ordered.append(holder)
+
+        visit(node)
+        return [node.data for node in ordered if isinstance(node.data, of_type)]
 
     @property
     def all_data(self) -> list[object]:

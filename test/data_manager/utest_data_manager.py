@@ -84,17 +84,14 @@ class TopLevelTest:
 
 
 class ReferenceTest:
-    def testReferenceKeepsRemovedDataAlive(self, manager, events):
-        holder, datum = tracked(manager, "holder", "datum")
-        ref = manager.reference(holder, datum)
-
-        manager.remove_data(datum)
-        assert manager.is_tracked(datum)
-        assert ref.get() is datum
-        assert events.of("data_destroyed") == []
+    def testReleasingLastReferenceDestroysOwnedTarget(self, manager):
+        (holder,) = tracked(manager, "holder")
+        owned = Item("owned")
+        ref = manager.reference_new(holder, owned)
+        assert ref.get() is owned
 
         ref.release()
-        assert not manager.is_tracked(datum)
+        assert not manager.is_tracked(owned)
         assert not ref
         with pytest.raises(ValueError):
             ref.get()
@@ -113,10 +110,10 @@ class ReferenceTest:
         assert events.of("reference_removed") == [(holder, datum)]
 
     def testEachReferenceKeepsTargetAlive(self, manager):
-        first, second, datum = tracked(manager, "first", "second", "datum")
-        first_ref = manager.reference(first, datum)
+        first, second = tracked(manager, "first", "second")
+        datum = Item("datum")
+        first_ref = manager.reference_new(first, datum)
         second_ref = manager.reference(second, datum)
-        manager.remove_data(datum)
 
         first_ref.release()
         assert manager.is_tracked(datum)
@@ -148,25 +145,61 @@ class ReferenceTest:
         assert manager.references_of(holder, of_type=str) == []
 
 
+class RemovalTest:
+    def testRemovingDataRemovesItsUsers(self, manager, events):
+        holder, datum, other = tracked(manager, "holder", "datum", "other")
+        manager.reference(holder, datum)
+        manager.reference(holder, other)
+
+        manager.remove_data(datum)
+        assert not manager.is_tracked(holder)
+        assert not manager.is_tracked(datum)
+        assert manager.all_data == [other]
+        assert events.of("data_destroyed") == [(holder,), (datum,)]
+
+    def testRemovalReachesIndirectUsers(self, manager, events):
+        outer, middle, datum = tracked(manager, "outer", "middle", "datum")
+        manager.reference(outer, middle)
+        manager.reference(middle, datum)
+
+        manager.remove_data(datum)
+        assert manager.all_data == []
+        assert events.of("data_destroyed") == [(outer,), (middle,), (datum,)]
+
+    def testRemovalWithSharedUser(self, manager):
+        # top uses left and right, which both use datum.
+        top, left, right, datum = tracked(manager, "top", "left", "right", "datum")
+        manager.reference(top, left)
+        manager.reference(top, right)
+        manager.reference(left, datum)
+        manager.reference(right, datum)
+
+        users = manager.all_dependents_of(datum)
+        assert set(map(id, users)) == {id(top), id(left), id(right)}
+        assert users.index(top) < users.index(left) and users.index(top) < users.index(right)
+        assert manager.all_dependents_of(datum, of_type=str) == []
+
+        manager.remove_data(datum)
+        assert manager.all_data == []
+
+    def testRemovingUserKeepsDataItUses(self, manager):
+        holder, datum = tracked(manager, "holder", "datum")
+        manager.reference(holder, datum)
+        manager.remove_data(holder)
+        assert manager.all_data == [datum]
+
+
 class LifetimeTest:
     def testDestroyingHolderCascades(self, manager, events):
-        holder, middle, leaf = tracked(manager, "holder", "middle", "leaf")
-        manager.reference(holder, middle)
-        manager.reference(middle, leaf)
-        manager.remove_data(middle)
-        manager.remove_data(leaf)
+        (holder,) = tracked(manager, "holder")
+        middle, leaf = Item("middle"), Item("leaf")
+        manager.reference_new(holder, middle)
+        manager.reference_new(middle, leaf)
 
         manager.remove_data(holder)
         # A holder's targets are destroyed before the holder itself.
         assert events.of("data_destroyed") == [(leaf,), (middle,), (holder,)]
         assert manager.all_data == []
-
-    def testCascadeStopsAtDataStillInUse(self, manager):
-        holder, datum = tracked(manager, "holder", "datum")
-        manager.reference(holder, datum)
-        manager.remove_data(holder)
-        assert manager.is_tracked(datum)
-        assert manager.all_data == [datum]
 
     def testReferenceNewOwnsTargetWithoutShowingIt(self, manager, events):
         (holder,) = tracked(manager, "holder")
@@ -186,25 +219,22 @@ class LifetimeTest:
         with pytest.raises(ValueError):
             manager.reference_new(holder, datum)
 
-    def testTrendKeepsItsDataAlive(self, manager):
+    def testTrendUsesItsData(self, manager):
         first, second = tracked(manager, "first", "second")
         trend = Item("trend")
         trend.data = [first, second]
         manager.register_trend(trend)
-        manager.remove_data(first)
-        manager.remove_data(second)
         assert manager.references_of(trend) == [first, second]
 
-        manager.remove_data(trend)
-        assert not manager.is_tracked(first)
-        assert not manager.is_tracked(second)
+        manager.remove_data(first)
+        assert not manager.is_tracked(trend)
+        assert manager.all_data == [second]
 
 
 class SignalTest:
     def testFailingReceiverDoesNotInterruptUpdate(self, manager, caplog):
         holder, datum = tracked(manager, "holder", "datum")
         manager.reference(holder, datum)
-        manager.remove_data(datum)
         destroyed = []
 
         def failing(sender, **kwargs):
@@ -215,9 +245,9 @@ class SignalTest:
 
         manager.data_destroyed.connect(failing)
         manager.data_destroyed.connect(recording)
-        manager.remove_data(holder)
+        manager.remove_data(datum)
 
-        assert destroyed == [datum, holder]
+        assert destroyed == [holder, datum]
         assert manager.all_data == []
         assert "receiver bug" in caplog.text
 

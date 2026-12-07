@@ -21,10 +21,10 @@ from sasdata.data_io.importers import AsciiImporter
 
 from sas.ascii_dialog.dialog import AsciiDialog
 from sas.data_explorer_drop_hint import DropHint
-from sas.data_explorer_error_message import DataExplorerRemoveMessage
 from sas.data_explorer_filter_button import DataExplorerFilterButton
-from sas.data_explorer_tree import DataExplorerTree
+from sas.data_explorer_tree import DataExplorerTree, tracked_data_name
 from sas.data_manager import NewDataManager as DataManager
+from sas.data_manager import TrackedData
 from sas.dummy_perspective import DummyPerspective
 from sas.qtgui.Perspectives.Inversion.InversionWidget import InversionWidget
 from sas.qtgui.Utilities.MuMag.MuMag import MuMag
@@ -202,19 +202,34 @@ class NewDataExplorer(QWidget):
 
     @Slot()
     def onRemove(self):
-        items_to_remove = self.tree_view.currentTrackedData
-        errors: list[ValueError] = []
-        for item in items_to_remove:
-            # We need to try to remove this from the data manager because there is a
-            # chance that operation may fail if we violate one of the association
-            # rules.
-            try:
-                self._data_manager.remove_data(item)
-            except ValueError as err:
-                errors.append(err)
-        if len(errors) > 0:
-            box = DataExplorerRemoveMessage(self, errors)
-            box.show()
+        """Remove the selected items. Everything using them is removed too, after
+        the user confirms it, so nothing is left using removed data."""
+        selected: list[TrackedData] = []
+        for datum in self.tree_view.currentTrackedData:
+            if not any(datum is seen for seen in selected):
+                selected.append(datum)
+        affected: list[TrackedData] = []
+        for datum in selected:
+            for user in self._data_manager.all_dependents_of(datum):
+                if not any(user is seen for seen in selected + affected):
+                    affected.append(user)
+        if affected and not self.confirmRemoval(affected):
+            return
+        for datum in selected:
+            # It may already be gone, if it used something removed before it.
+            if self._data_manager.is_tracked(datum):
+                self._data_manager.remove_data(datum)
+
+    def confirmRemoval(self, affected: list[TrackedData]) -> bool:
+        """Ask whether to go ahead, given that the affected items will be removed
+        along with the selection."""
+        names = "\n".join(f"• {tracked_data_name(datum)}" for datum in affected)
+        box = QMessageBox(QMessageBox.Icon.Warning, "Remove Data",
+                          f"These use the selected items, and will be removed too:\n\n{names}", parent=self)
+        remove = box.addButton("Remove All", QMessageBox.ButtonRole.DestructiveRole)
+        box.setDefaultButton(box.addButton(QMessageBox.StandardButton.Cancel))
+        box.exec()
+        return box.clickedButton() is remove
 
     @Slot()
     def onPlot(self):
