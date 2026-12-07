@@ -13,15 +13,16 @@ Values owned by a single object, which are never shared or shown in the
 explorer, are kept as plain fields rather than references.
 
 This module must not depend on Qt. The GUI integrates with the data manager by
-connecting callbacks to its hooks (see `NewDataManager`).
+connecting receivers to its signals (see `NewDataManager`).
 
 The data manager is not thread safe. It must only be modified from one thread
-(in practice the GUI thread), since the hooks run synchronously on the thread
+(in practice the GUI thread), since receivers run synchronously on the thread
 that modified it.
 """
 import logging
-from collections.abc import Callable
 from typing import TypeVar
+
+from blinker import Signal
 
 from sasdata.data import SasData, SasMeasurement
 from sasdata.trend import Trend
@@ -38,29 +39,15 @@ TrackedData = SasData | SasMeasurement | Trend | TrackedFit | TrackedPlot | Plot
 T = TypeVar('T')
 
 
-class Hook[*Args]:
-    """A minimal observer list, used in place of Qt signals.
-
-    Callbacks run synchronously, in the order they were connected. An exception
-    raised by a callback is logged, and does not prevent the remaining callbacks
-    from running.
-    """
-
-    def __init__(self) -> None:
-        self._callbacks: list[Callable[[*Args], object]] = []
-
-    def connect(self, callback: Callable[[*Args], object]) -> None:
-        self._callbacks.append(callback)
-
-    def disconnect(self, callback: Callable[[*Args], object]) -> None:
-        self._callbacks.remove(callback)
-
-    def emit(self, *args: *Args) -> None:
-        for callback in list(self._callbacks):
-            try:
-                callback(*args)
-            except Exception:
-                logger.exception("Error in data manager hook callback %r", callback)
+def _send(signal: Signal, sender: object, **kwargs: object):
+    """Like `signal.send`, but an exception raised by a receiver is logged
+    rather than propagated, so it neither stops the remaining receivers nor
+    interrupts the data manager halfway through an update."""
+    for receiver in signal.receivers_for(sender):
+        try:
+            receiver(sender, **kwargs)
+        except Exception:
+            logger.exception("Error in data manager receiver %r", receiver)
 
 
 class _Node:
@@ -111,12 +98,16 @@ class DataReference[T]:
 class NewDataManager:
     """Tracks data, and the references between them.
 
-    Hooks:
+    Signals (blinker). The sender is the object the signal is about, so a
+    receiver can listen for a single object with `connect(receiver, sender=obj)`.
+    Receivers are held by weak reference, so connect bound methods or functions,
+    not lambdas (which would be garbage collected straight away).
         data_added(datum): datum was added to the top level of the explorer.
         data_removed(datum): datum was removed from the top level of the
             explorer. It stays tracked as long as anything references it.
-        reference_added(holder, target): holder now references target.
-        reference_removed(holder, target): holder no longer references target.
+        reference_added(holder, target=target): holder now references target.
+        reference_removed(holder, target=target): holder no longer references
+            target.
         data_destroyed(datum): nothing references datum any more, so it is no
             longer tracked. Anything showing it should be closed.
         data_changed(datum): a tracked datum changed, and anything displaying it
@@ -130,12 +121,14 @@ class NewDataManager:
         # nodes keep the objects alive, so ids can't be reused while tracked.
         self._nodes: dict[int, _Node] = {}
 
-        self.data_added = Hook[object]()
-        self.data_removed = Hook[object]()
-        self.reference_added = Hook[object, object]()
-        self.reference_removed = Hook[object, object]()
-        self.data_destroyed = Hook[object]()
-        self.data_changed = Hook[object]()
+        # Per instance rather than blinker's global named signals, so separate
+        # data managers (e.g. in tests) don't share receivers.
+        self.data_added = Signal()
+        self.data_removed = Signal()
+        self.reference_added = Signal()
+        self.reference_removed = Signal()
+        self.data_destroyed = Signal()
+        self.data_changed = Signal()
 
     # Internals
 
@@ -177,9 +170,9 @@ class NewDataManager:
     def _release(self, ref: DataReference):
         self._unlink(ref)
         if ref._holder is self._root:
-            self.data_removed.emit(ref._target.data)
+            _send(self.data_removed, ref._target.data)
         else:
-            self.reference_removed.emit(ref._holder.data, ref._target.data)
+            _send(self.reference_removed, ref._holder.data, target=ref._target.data)
         self._destroy_if_unused(ref._target)
 
     def _destroy_if_unused(self, node: _Node):
@@ -188,7 +181,7 @@ class NewDataManager:
         for ref in list(node.references):
             self._release(ref)
         del self._nodes[id(node.data)]
-        self.data_destroyed.emit(node.data)
+        _send(self.data_destroyed, node.data)
 
     # Modification
 
@@ -201,7 +194,7 @@ class NewDataManager:
         elif self._root_reference(node) is not None:
             return
         self._link(self._root, node)
-        self.data_added.emit(data)
+        _send(self.data_added, data)
 
     def remove_data(self, data: object):
         """Remove data from the top level of the explorer. It is destroyed once
@@ -222,12 +215,12 @@ class NewDataManager:
         if self._reaches(target_node, holder_node):
             raise ValueError(f"{target!r} already depends on {holder!r}.")
         ref = self._link(holder_node, target_node)
-        self.reference_added.emit(holder, target)
+        _send(self.reference_added, holder, target=target)
         return ref
 
     def notify_changed(self, data: object):
         """Tell everything displaying data that it should be updated."""
-        self.data_changed.emit(data)
+        _send(self.data_changed, data)
 
     def register_trend(self, trend: Trend):
         # Trends come from sasdata, so they can't hold references themselves.
