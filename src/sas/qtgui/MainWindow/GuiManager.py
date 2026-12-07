@@ -72,13 +72,13 @@ from sas.qtgui.Utilities.SASBDB.SASBDBDownloadDialog import SASBDBDownloadDialog
 from sas.qtgui.Utilities.SasviewLogger import setup_qt_logging
 from sas.qtgui.Utilities.WhatsNew.WhatsNew import WhatsNewWidget
 from sas.refactored import Perspective as NewPerspective
-from sas.refactored_plotting.PlotWindow import PlotWindow
 from sas.refactored_data_explorer import NewDataExplorer
+from sas.refactored_plotting.PlotWindow import PlotWindow
 from sas.system import HELP_SYSTEM, web
 from sas.system.user import create_user_files_if_needed
 from sas.system.version import __release_date__ as SASVIEW_RELEASE_DATE
-from sas.tracked_objects import TrackedPlot
 from sas.system.version import __version__ as SASVIEW_VERSION
+from sas.tracked_objects import TrackedPlot
 
 logger = logging.getLogger(__name__)
 

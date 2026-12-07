@@ -14,8 +14,8 @@ from sas.data_references import ReferenceList
 from sas.tracked_objects import TrackedPlot
 
 if TYPE_CHECKING:
-    from sas.data_manager import TrackedData
     from sas.data_manager import NewDataManager as DataManager
+    from sas.data_manager import TrackedData
 
 # What a perspective can accept, written in one of two ways:
 #   - A DatasetType *instance*, e.g. one_dim: only SasData whose dataset_type is
@@ -40,7 +40,7 @@ def matches_format(datum: "TrackedData", data_format: DataFormat) -> bool:
 def _unique(data: list["TrackedData"]) -> list["TrackedData"]:
     """Drop repeats by identity. The same datum can be selected twice in the
     tree, e.g. at the top level and again under a trend."""
-    unique: list["TrackedData"] = []
+    unique: list[TrackedData] = []
     for datum in data:
         if not any(datum is seen for seen in unique):
             unique.append(datum)
@@ -57,7 +57,7 @@ class Perspective(QDialog):
         self._data_manager = data_manager
         self.perspective_number: int = -1 # Assigned by number_perspective.
         # The data sent to this perspective, and the plots it shows.
-        self._data_references: ReferenceList["TrackedData"] = ReferenceList()
+        self._data_references: ReferenceList[TrackedData] = ReferenceList()
         self._plot_references: ReferenceList[TrackedPlot] = ReferenceList()
         self.finished.connect(self.onDone)
 
