@@ -1,3 +1,4 @@
+from typing import cast
 from sas.qtgui.MainWindow.CategoryManager import Categories
 from sas.qtgui.Perspectives.Fitting.NewFittingModel import NewFittingModel
 from sasmodels.sasview_model import SasviewModel
@@ -19,6 +20,25 @@ class NewFittingWidget(QWidget, Ui_FittingWidgetUI):
         self._categories = Categories()
         self.setupUi(self)
         self.setEnablementForDataLoaded()
+        self.initCategoryOptions()
+
+        self.cbCategory.currentTextChanged.connect(self.onChangeCategory)
+
+    def initCategoryOptions(self):
+        for category_name in self._categories.master_category_dict.keys():
+            self.cbCategory.addItem(category_name)
+
+    def onChangeCategory(self):
+        # TODO: Add structure factor as well.
+        # The typing here is a bit dodgy. The `list[str | bool]` should really
+        # be `tuple[str, bool]` but this needs to work with what the
+        # `Categories` class produces.
+        self.cbCategory.clear()
+        new_category_name = self.cbCategory.currentText()
+        category_models: list[list[str | bool]] = self._categories.master_category_dict[new_category_name]
+        for model_name, model_enabled in category_models:
+            if model_enabled:
+                self.cbModel.addItem(cast(str, model_name))
 
     def setEnablementForDataLoaded(self):
         if not self._data:
