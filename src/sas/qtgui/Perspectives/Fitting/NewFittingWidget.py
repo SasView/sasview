@@ -34,8 +34,8 @@ class NewFittingWidget(QWidget, Ui_FittingWidgetUI):
         # The typing here is a bit dodgy. The `list[str | bool]` should really
         # be `tuple[str, bool]` but this needs to work with what the
         # `Categories` class produces.
-        self.cbCategory.clear()
         new_category_name = self.cbCategory.currentText()
+        self.cbModel.clear()
         category_models: list[list[str | bool]] = self._categories.master_category_dict[new_category_name]
         for model_name, model_enabled in category_models:
             if model_enabled:
