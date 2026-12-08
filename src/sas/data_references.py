@@ -11,56 +11,63 @@ if TYPE_CHECKING:
 
 class ItemNode:
     """A stored object, with the references it holds and the references to it (its dependents). Removing it also removes
-    the holders that require it, and releases all remaining references from and to it."""
+    its parts and the holders that require it, and releases all remaining references from and to it."""
     __slots__ = ("manager", "item", "references", "dependents")
 
     def __init__(self, manager: "NewDataManager", item: StoredItem):
         self.manager = manager
         self.item = item
-        self.references: list[Reference] = []  # The references this node holds, in the order they were made.
+        self.references: list[Reference] = []  # The references this node depends on.
         self.dependents: list[Reference] = []  # The references to this node.
 
-    def link[R: Reference](self, target: "ItemNode", kind: type[R]) -> R:
-        """A new reference of type kind from this node to target. target must not already depend on this node, as a
-        cycle would keep its members alive forever."""
-        assert not target.reaches(self), f"{target.item!r} already depends on {self.item!r}."
+    def hold[R: Reference](self, target: "ItemNode", kind: type[R]) -> R:
+        """Hold a new reference of type kind to target."""
+        assert not target.reaches(self), f"{target.item!r} already depends on {self.item!r} (cycle)."
         ref = kind(self, target)
         self.references.append(ref)
         target.dependents.append(ref)
         return ref
 
-    def reaches(self, goal: "ItemNode") -> bool:
-        """Whether goal can be reached from this node by following references."""
+    def reaches(self, target: "ItemNode") -> bool:
+        """Whether target can be reached from this node by following references."""
         to_visit: list[ItemNode] = [self]
         visited: set[ItemNode] = set()
         while to_visit:
             node = to_visit.pop()
-            if node is goal:
+            if node is target:
                 return True
             if node not in visited:
                 visited.add(node)
-                to_visit.extend(ref._target for ref in node.references)
+                to_visit.extend(ref._upstream for ref in node.references)
         return False
 
+    @property
+    def owner(self) -> "ItemNode":
+        """The node holding the `OwnedReference` to this node: the data manager's root for a top-level item."""
+        return next(ref._downstream for ref in self.dependents if isinstance(ref, OwnedReference))
+
     def release(self, ref: "Reference"):
-        """Drop ref, one of this node's references, and remove its target if nothing else uses it."""
-        assert ref in self.references, "This reference has already been released."
+        """Drop ref, one of this node's references. Releasing an `OwnedReference` removes its target, even if others use
+        it: every stored object is owned by exactly one node, and lives exactly as long as its owner's reference."""
+        assert ref in self.references, "This reference has already been released (or was never referenced by this node)."
         self.references.remove(ref)
-        target = ref._target
+        target = ref._upstream
         target.dependents.remove(ref)
         self.manager._reference_released(ref)
-        if not target.dependents:
-            target.remove()  # Nothing uses it, so no holder stays.
+        if isinstance(ref, OwnedReference):
+            target.remove()
 
     def would_remove(self) -> set["ItemNode"]:
-        """The set of dependencies that `remove` would remove by propagation if invoked."""
+        """The nodes `remove` would remove: this node, the nodes that require a removed node, and the parts of removed
+        nodes."""
         found: set[ItemNode] = set()
         to_visit: list[ItemNode] = [self]
         while to_visit:
             node = to_visit.pop()
             if node not in found:
                 found.add(node)
-                to_visit.extend(ref._holder for ref in node.dependents if ref.required)
+                to_visit.extend(ref._downstream for ref in node.dependents if ref.required)
+                to_visit.extend(ref._upstream for ref in node.references if isinstance(ref, OwnedReference))
         return found
 
     def remove(self):
@@ -75,52 +82,70 @@ class ItemNode:
 
         for ref in dependents:
             if ref.required:
-                ref._holder.remove()
+                ref._downstream.remove()
 
 
 class Reference[T]:
-    """A reference through which a holder borrows another stored object (the target), keeping it alive until released."""
-    __slots__ = ("_holder", "_target", "_required", "_on_released")
+    """
+    A downstream item's use of an upstream item. The downstream item holds the reference; the upstream item stays
+    stored while any reference to it exists.
+    Removing the downstream item releases the reference.
+    Removing the upstream item removes the downstream item if the reference is required, and otherwise only releases
+    the reference.
+    """
 
-    _never_required = False  # Whether the holder can do without the target whatever the field holding it says.
+    # we use a different terminology inside the Reference classes for clarity
+    __slots__ = ("_downstream", "_upstream", "_required", "_on_released")
 
-    def __init__(self, holder: ItemNode, target: ItemNode):
-        self._holder = holder
-        self._target = target
-        self._required: bool | None = None # None until a field sets it.
-        self._on_released: Callable[[], None] | None = None  # Set by the field storing it, which then stops holding it.
+    def __init__(self, downstream: ItemNode, upstream: ItemNode):
+        self._downstream = downstream
+        self._upstream = upstream
+        self._required = True
+        self._on_released: Callable[[], None] | None = None  # Used for internal clean-up when the reference is released.
 
     @property
     def required(self) -> bool:
-        """Whether deleting the reference should propagate to the holder."""
-        if self._required is None:
-            return not self._never_required
+        """Whether removing the upstream item also removes the downstream item."""
         return self._required
 
+    def _set_required(self, required: bool):
+        """Set `required`, as the field storing the reference says."""
+        self._required = required
+
     def get(self) -> T:
-        return self._target.item
+        return self._upstream.item
 
     def release(self):
-        """Release the reference, which must not be used afterwards. The field storing it is told, and stops holding
-        it."""
-        self._holder.manager._release(self)
+        """Release the reference."""
+        self._downstream.manager._release(self)
 
 
-class OwnedReference[T](Reference[T]):
-    """A reference to a target that is part of its holder. Obtained from `NewDataManager.register_item`. Removing a part
-    doesn't remove its owner, so the holder never requires it."""
+class _UnrequiredReference[T](Reference[T]):
+    """A reference whose downstream item never requires its upstream item."""
     __slots__ = ()
 
-    _never_required = True
+    @property
+    def required(self) -> bool:
+        return False
+
+    def _set_required(self, required: bool):
+        assert not required, f"A {type(self).__name__} can't be required."
 
 
-class IndependentReference[T](Reference[T]):
-    """A reference to a target its holder made and handed over to the data manager, which stores it independently of
-    the holder. Obtained from `NewDataManager.register_item` with transfer_ownership. The target exists independently of
-    the holder, so the holder never requires it."""
+class OwnedReference[T](_UnrequiredReference[T]):
+    """A reference to an upstream item that is part of the downstream item.
+    Removing the downstream item also removes the upstream item.
+    Removing the upstream item does not remove the downstream item.
+    """
     __slots__ = ()
 
-    _never_required = True
+
+class IndependentReference[T](_UnrequiredReference[T]):
+    """A reference to an upstream item the downstream item made and handed over to the data manager.
+    Removing the downstream item does not remove the upstream item.
+    Removing the upstream item does not remove the downstream item.
+    """
+    __slots__ = ()
 
 
 def _store(ref: Reference, required: bool | None, on_released: Callable[[], None]):
@@ -128,9 +153,7 @@ def _store(ref: Reference, required: bool | None, on_released: Callable[[], None
     field's handler for ref being released."""
     assert ref._on_released is None, "A reference can be in only one field."
     if required is not None:
-        assert not (required and ref._never_required), \
-            f"A holder can't require the target of a {type(ref).__name__}."
-        ref._required = required
+        ref._set_required(required)
     ref._on_released = on_released
 
 

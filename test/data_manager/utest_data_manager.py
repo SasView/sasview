@@ -155,16 +155,26 @@ class ReferenceTest:
         assert events.of("reference_added") == [(holder, item)]
         assert events.of("reference_removed") == [(holder, item)]
 
-    def testEachReferenceKeepsTargetAlive(self, manager):
-        first, second = stored(manager, "first", "second")
-        item = Item("item")
-        first_ref = manager.register_item(first, item)
-        second_ref = manager.get_reference(second, item)
+    def testReleasingOwnersReferenceRemovesBorrowedPart(self, manager):
+        owner = Item("owner")
+        manager.register_item(None, owner)
+        borrower = OptionalHolder()
+        manager.register_item(None, borrower)
+        part = Item("part")
+        owner_ref = manager.register_item(owner, part)
+        borrower.data = manager.get_reference(borrower, part)
 
-        first_ref.release()
-        assert manager.is_stored(item)
-        second_ref.release()
-        assert not manager.is_stored(item)
+        owner_ref.release()
+        assert not manager.is_stored(part)
+        assert borrower.data is None
+        assert manager.all_items == [owner, borrower]
+
+    def testReleasingBorrowedReferenceKeepsPart(self, manager):
+        owner, borrower = stored(manager, "owner", "borrower")
+        part = Item("part")
+        manager.register_item(owner, part)
+        manager.get_reference(borrower, part).release()
+        assert manager.is_stored(part)
 
     def testBothEndsMustBeStored(self, manager):
         (item,) = stored(manager, "a")
@@ -246,6 +256,32 @@ class RemovalTest:
         assert manager.all_items == [holder]
         # Told only once its reference is gone.
         assert events.events[-1] == ("item_changed", holder)
+
+    def testRemovingOwnerRemovesBorrowedPart(self, manager, events):
+        owner = Item("owner")
+        manager.register_item(None, owner)
+        borrower = OptionalHolder()
+        manager.register_item(None, borrower)
+        part = Item("part")
+        manager.register_item(owner, part)
+        borrower.data = manager.get_reference(borrower, part)
+
+        assert manager.would_remove(owner) == [owner]  # The part goes with its owner, so it isn't listed.
+        manager.remove_items(owner)
+        assert not manager.is_stored(part)
+        assert borrower.data is None
+        assert manager.all_items == [borrower]
+        assert events.of("item_changed") == [(borrower,)]
+
+    def testRemovingOwnerRemovesWhatRequiresItsPart(self, manager):
+        owner, user = stored(manager, "owner", "user")
+        part = Item("part")
+        manager.register_item(owner, part)
+        manager.get_reference(user, part)
+
+        assert set(manager.would_remove(owner)) == {owner, user}
+        manager.remove_items(owner)
+        assert manager.all_items == []
 
     def testOptionalFieldKeepsHolder(self, manager):
         holder = OptionalHolder()
