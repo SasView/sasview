@@ -85,7 +85,7 @@ class TopLevelTest:
 
     def testRemovingSendsSignalOnceItsReferencesAreReleased(self, manager, events):
         holder, item = stored(manager, "holder", "item")
-        manager.reference(holder, item)
+        manager.get_reference(holder, item)
         manager.remove_items(holder)
         assert events.events[-2:] == [("reference_removed", holder, item), ("item_removed", holder)]
 
@@ -96,7 +96,7 @@ class TopLevelTest:
     def testItemsOfTypeOnlyListsTopLevel(self, manager):
         holder, item = stored(manager, "holder", "item")
         owned = Item("owned")
-        manager.register_owned(holder, owned)
+        manager.register_item(holder, owned)
         assert manager.items_of_type(Item) == [holder, item]
 
 
@@ -104,7 +104,7 @@ class ReferenceTest:
     def testReleasingLastReferenceRemovesOwnedTarget(self, manager):
         (holder,) = stored(manager, "holder")
         owned = Item("owned")
-        ref = manager.register_owned(holder, owned)
+        ref = manager.register_item(holder, owned)
         assert ref.get() is owned
 
         ref.release()
@@ -112,7 +112,7 @@ class ReferenceTest:
 
     def testReleasingTwiceFails(self, manager, events):
         holder, item = stored(manager, "holder", "item")
-        ref = manager.reference(holder, item)
+        ref = manager.get_reference(holder, item)
         ref.release()
         with pytest.raises(AssertionError):
             ref.release()
@@ -120,15 +120,15 @@ class ReferenceTest:
 
     def testReferenceSignalsNameHolderAndTarget(self, manager, events):
         holder, item = stored(manager, "holder", "item")
-        manager.reference(holder, item).release()
+        manager.get_reference(holder, item).release()
         assert events.of("reference_added") == [(holder, item)]
         assert events.of("reference_removed") == [(holder, item)]
 
     def testEachReferenceKeepsTargetAlive(self, manager):
         first, second = stored(manager, "first", "second")
         item = Item("item")
-        first_ref = manager.register_owned(first, item)
-        second_ref = manager.reference(second, item)
+        first_ref = manager.register_item(first, item)
+        second_ref = manager.get_reference(second, item)
 
         first_ref.release()
         assert manager.is_stored(item)
@@ -138,22 +138,22 @@ class ReferenceTest:
     def testBothEndsMustBeStored(self, manager):
         (item,) = stored(manager, "a")
         with pytest.raises(AssertionError):
-            manager.reference(item, Item())
+            manager.get_reference(item, Item())
         with pytest.raises(AssertionError):
-            manager.reference(Item(), item)
+            manager.get_reference(Item(), item)
 
     @pytest.mark.parametrize("chain_length", [1, 2, 3])
     def testCyclesAreRejected(self, manager, chain_length):
         items = stored(manager, *map(str, range(chain_length)))
         for holder, target in zip(items, items[1:]):
-            manager.reference(holder, target)
+            manager.get_reference(holder, target)
         with pytest.raises(AssertionError):
-            manager.reference(items[-1], items[0])
+            manager.get_reference(items[-1], items[0])
 
     def testQueriesFollowReferences(self, manager):
         holder, item, other = stored(manager, "holder", "item", "other")
-        manager.reference(holder, item)
-        manager.reference(holder, other)
+        manager.get_reference(holder, item)
+        manager.get_reference(holder, other)
         assert manager.references_of(holder) == [item, other]
         assert manager.dependents_of(item) == [holder]
         assert manager.dependents_of(holder) == []
@@ -163,8 +163,8 @@ class ReferenceTest:
 class RemovalTest:
     def testRemovingItemRemovesItsUsers(self, manager, events):
         holder, item, other = stored(manager, "holder", "item", "other")
-        manager.reference(holder, item)
-        manager.reference(holder, other)
+        manager.get_reference(holder, item)
+        manager.get_reference(holder, other)
 
         manager.remove_items(item)
         assert not manager.is_stored(holder)
@@ -174,8 +174,8 @@ class RemovalTest:
 
     def testRemovalReachesIndirectUsers(self, manager, events):
         outer, middle, item = stored(manager, "outer", "middle", "item")
-        manager.reference(outer, middle)
-        manager.reference(middle, item)
+        manager.get_reference(outer, middle)
+        manager.get_reference(middle, item)
 
         manager.remove_items(item)
         assert manager.all_items == []
@@ -184,10 +184,10 @@ class RemovalTest:
     def testRemovalWithSharedUser(self, manager):
         # top uses left and right, which both use item.
         top, left, right, item = stored(manager, "top", "left", "right", "item")
-        manager.reference(top, left)
-        manager.reference(top, right)
-        manager.reference(left, item)
-        manager.reference(right, item)
+        manager.get_reference(top, left)
+        manager.get_reference(top, right)
+        manager.get_reference(left, item)
+        manager.get_reference(right, item)
 
         users = manager.all_dependents_of(item)
         assert set(map(id, users)) == {id(top), id(left), id(right)}
@@ -199,14 +199,14 @@ class RemovalTest:
 
     def testRemovingUserKeepsItemsItUses(self, manager):
         holder, item = stored(manager, "holder", "item")
-        manager.reference(holder, item)
+        manager.get_reference(holder, item)
         manager.remove_items(holder)
         assert manager.all_items == [item]
 
     def testRemovingOwnedTargetKeepsHolder(self, manager, events):
         (holder,) = stored(manager, "holder")
         owned = Item("owned")
-        manager.register_owned(holder, owned)
+        manager.register_item(holder, owned)
 
         assert manager.would_remove(owned) == [owned]
         manager.remove_items(owned)
@@ -220,8 +220,8 @@ class RemovalTest:
         holder = OptionalHolder()
         manager.add_item(holder)
         first, second = stored(manager, "first", "second")
-        holder.data = manager.reference(holder, first)
-        holder.items.append(manager.reference(holder, second))
+        holder.data = manager.get_reference(holder, first)
+        holder.items.append(manager.get_reference(holder, second))
 
         manager.remove_items(first, second)
         assert manager.all_items == [holder]
@@ -232,8 +232,8 @@ class RemovalTest:
         (item,) = stored(manager, "item")
         holder = Holder()
         manager.add_item(holder)
-        holder.data = manager.reference(holder, item)
-        holder.items.append(manager.register_owned(holder, Item("owned")))
+        holder.data = manager.get_reference(holder, item)
+        holder.items.append(manager.register_item(holder, Item("owned")))
 
         manager.remove_items(item)
         assert manager.all_items == []
@@ -242,9 +242,9 @@ class RemovalTest:
 
     def testSurvivingHolderShieldsItsUsers(self, manager):
         outer, holder = stored(manager, "outer", "holder")
-        manager.reference(outer, holder)
+        manager.get_reference(outer, holder)
         owned = Item("owned")
-        manager.register_owned(holder, owned)
+        manager.register_item(holder, owned)
 
         manager.remove_items(owned)
         assert manager.all_items == [outer, holder]
@@ -255,10 +255,10 @@ class RemovalTest:
         item, middle = stored(manager, "item", "middle")
         holder = OptionalHolder()
         manager.add_item(holder)
-        holder.data = manager.reference(holder, item)
-        holder.owned = manager.register_owned(holder, Item("owned"))
-        manager.reference(middle, item)
-        manager.reference(holder, middle)
+        holder.data = manager.get_reference(holder, item)
+        holder.owned = manager.register_item(holder, Item("owned"))
+        manager.get_reference(middle, item)
+        manager.get_reference(holder, middle)
 
         assert set(manager.would_remove(item)) == {item, middle, holder}
         manager.remove_items(item)
@@ -269,7 +269,7 @@ class RemovalTest:
         first, second, other = stored(manager, "first", "second", "other")
         holder = OptionalHolder()
         manager.add_item(holder)
-        holder.items.extend(manager.reference(holder, item) for item in (first, second))
+        holder.items.extend(manager.get_reference(holder, item) for item in (first, second))
 
         assert set(manager.would_remove(first, second)) == {first, second}
         manager.remove_items(first, second)
@@ -279,7 +279,7 @@ class RemovalTest:
 
     def testWouldRemoveChangesNothing(self, manager, events):
         holder, item = stored(manager, "holder", "item")
-        manager.reference(holder, item)
+        manager.get_reference(holder, item)
         assert set(manager.would_remove(item)) == {item, holder}
         assert manager.all_items == [holder, item]
         assert events.of("reference_removed") == []
@@ -295,8 +295,8 @@ class LifetimeTest:
     def testRemovingHolderCascades(self, manager, events):
         (holder,) = stored(manager, "holder")
         middle, leaf = Item("middle"), Item("leaf")
-        manager.register_owned(holder, middle)
-        manager.register_owned(middle, leaf)
+        manager.register_item(holder, middle)
+        manager.register_item(middle, leaf)
 
         manager.remove_items(holder)
         # A holder's targets are removed before the holder itself.
@@ -307,8 +307,8 @@ class LifetimeTest:
         (holder,) = stored(manager, "holder")
         owned, item = Item("owned"), Item("item")
         manager.add_item(item)
-        manager.register_owned(holder, owned)
-        manager.reference(owned, item)
+        manager.register_item(holder, owned)
+        manager.get_reference(owned, item)
         assert owned not in manager.all_items
         assert events.of("item_added") == [(holder,), (item,)]
 
@@ -319,7 +319,7 @@ class LifetimeTest:
     def testRegisterOwnedRejectsStoredTarget(self, manager):
         holder, item = stored(manager, "holder", "item")
         with pytest.raises(AssertionError):
-            manager.register_owned(holder, item)
+            manager.register_item(holder, item)
 
     def testTrendUsesItsData(self, manager):
         first, second, left_out = (SasDataItem(SimpleNamespace(name=name)) for name in ("first", "second", "left out"))
@@ -339,7 +339,7 @@ class LifetimeTest:
 class SignalTest:
     def testFailingReceiverDoesNotInterruptUpdate(self, manager, caplog):
         holder, item = stored(manager, "holder", "item")
-        manager.reference(holder, item)
+        manager.get_reference(holder, item)
         removed = []
 
         def failing(sender, **kwargs):
@@ -376,12 +376,12 @@ class SignalTest:
 class ThreadTest:
     def testModifyingFromAnotherThreadFails(self, manager):
         holder, item = stored(manager, "holder", "item")
-        ref = manager.reference(holder, item)
+        ref = manager.get_reference(holder, item)
         modifications = {
             "add_item": lambda: manager.add_item(Item()),
             "remove_items": lambda: manager.remove_items(item),
-            "reference": lambda: manager.reference(item, holder),
-            "register_owned": lambda: manager.register_owned(holder, Item()),
+            "get_reference": lambda: manager.get_reference(item, holder),
+            "register_item": lambda: manager.register_item(holder, Item()),
             "release": ref.release,
             "notify_changed": lambda: manager.notify_changed(item),
         }
@@ -424,8 +424,8 @@ class ReferenceFieldTest:
 
     def testAssigningReleasesPreviousReference(self, manager, holder):
         first, second = stored(manager, "first", "second")
-        holder.data = manager.reference(holder, first)
-        holder.data = manager.reference(holder, second)
+        holder.data = manager.get_reference(holder, first)
+        holder.data = manager.get_reference(holder, second)
         assert manager.references_of(holder) == [second]
 
         holder.data = None
@@ -433,7 +433,7 @@ class ReferenceFieldTest:
 
     def testReassigningSameReferenceKeepsIt(self, manager, holder):
         (item,) = stored(manager, "item")
-        holder.data = manager.reference(holder, item)
+        holder.data = manager.get_reference(holder, item)
         holder.data = holder.data
         assert holder.data.get() is item
 
@@ -441,13 +441,13 @@ class ReferenceFieldTest:
         first, second = Holder(), Holder()
         (item,) = stored(manager, "item")
         manager.add_item(first)
-        first.data = manager.reference(first, item)
+        first.data = manager.get_reference(first, item)
         assert second.data is None
 
     def testReleasingElsewhereClearsFields(self, manager, holder):
         first, second = stored(manager, "first", "second")
-        holder.data = manager.reference(holder, first)
-        holder.items.append(manager.reference(holder, second))
+        holder.data = manager.get_reference(holder, first)
+        holder.items.append(manager.get_reference(holder, second))
         holder.data.release()
         holder.items[0].release()
         assert holder.data is None
@@ -456,7 +456,7 @@ class ReferenceFieldTest:
 
     def testReferenceCanBeInOnlyOneField(self, manager, holder):
         (item,) = stored(manager, "item")
-        holder.data = manager.reference(holder, item)
+        holder.data = manager.get_reference(holder, item)
         with pytest.raises(AssertionError):
             holder.items.append(holder.data)
 
@@ -465,7 +465,7 @@ class ReferenceListTest:
     @pytest.fixture
     def filled(self, manager, holder):
         items = stored(manager, "a", "b", "c")
-        holder.items.extend(manager.reference(holder, item) for item in items)
+        holder.items.extend(manager.get_reference(holder, item) for item in items)
         return items
 
     def testTargets(self, holder, filled):
@@ -481,7 +481,7 @@ class ReferenceListTest:
         assert manager.references_of(holder) == [filled[0], filled[2]]
 
     def testReplacingReleases(self, manager, holder, filled):
-        holder.items[0] = manager.reference(holder, filled[2])
+        holder.items[0] = manager.get_reference(holder, filled[2])
         assert manager.references_of(holder) == [filled[1], filled[2], filled[2]]
         assert holder.items.targets == [filled[2], filled[1], filled[2]]
 
@@ -491,7 +491,7 @@ class ReferenceListTest:
 
     def testReferenceCanBeInListOnlyOnce(self, manager, holder):
         (item,) = stored(manager, "item")
-        ref = manager.reference(holder, item)
+        ref = manager.get_reference(holder, item)
         holder.items.append(ref)
         with pytest.raises(AssertionError):
             holder.items.append(ref)
@@ -513,22 +513,22 @@ class OptionalHolder(Item):
 class OwnershipTest:
     def testBorrowedTargetsAreRequired(self, manager):
         holder, item = stored(manager, "holder", "item")
-        ref = manager.reference(holder, item)
+        ref = manager.get_reference(holder, item)
         assert not isinstance(ref, OwnedReference) and ref.required
         assert not manager.owns(holder, item)
 
     def testOwnedTargetsAreOptional(self, manager):
         (holder,) = stored(manager, "holder")
         owned = Item("owned")
-        ref = manager.register_owned(holder, owned)
+        ref = manager.register_item(holder, owned)
         assert isinstance(ref, OwnedReference) and not ref.required
         assert manager.owns(holder, owned)
 
     def testOwnsOnlyConcernsThatHolder(self, manager):
         first, second = stored(manager, "first", "second")
         owned = Item("owned")
-        manager.register_owned(first, owned)
-        manager.reference(second, owned)
+        manager.register_item(first, owned)
+        manager.get_reference(second, owned)
         assert manager.owns(first, owned)
         assert not manager.owns(second, owned)
         assert not manager.owns(Item(), owned)
@@ -537,28 +537,73 @@ class OwnershipTest:
         holder = OptionalHolder()
         manager.add_item(holder)
         first, second, third = stored(manager, "first", "second", "third")
-        holder.data = manager.reference(holder, first)
-        holder.items.append(manager.reference(holder, second))
-        holder.items[0:1] = [manager.reference(holder, third)]
+        holder.data = manager.get_reference(holder, first)
+        holder.items.append(manager.get_reference(holder, second))
+        holder.items[0:1] = [manager.get_reference(holder, third)]
         assert not holder.data.required
         assert not holder.items[0].required
 
     def testOwnedReferenceCantBeRequired(self, manager, holder):
         refs = ReferenceList(required=True)
         with pytest.raises(AssertionError):
-            refs.append(manager.register_owned(holder, Item("owned")))
+            refs.append(manager.register_item(holder, Item("owned")))
 
     def testListAppliesRequiredToInitialReferences(self, manager, holder):
         (item,) = stored(manager, "item")
-        refs = ReferenceList([manager.reference(holder, item)], required=False)
+        refs = ReferenceList([manager.get_reference(holder, item)], required=False)
         assert not refs[0].required
 
     def testFieldsWithoutSettingKeepDefault(self, manager, holder):
         (item,) = stored(manager, "item")
-        holder.data = manager.reference(holder, item)
-        holder.items.append(manager.register_owned(holder, Item("owned")))
+        holder.data = manager.get_reference(holder, item)
+        holder.items.append(manager.register_item(holder, Item("owned")))
         assert holder.data.required
         assert not holder.items[0].required
+
+
+class TransferOwnershipTest:
+    def testTransferredTargetIsBorrowedTopLevelItem(self, manager, events):
+        (holder,) = stored(manager, "holder")
+        output = Item("output")
+        ref = manager.register_item(holder, output, transfer_ownership=True)
+        assert ref.get() is output and not isinstance(ref, OwnedReference)
+        assert not manager.owns(holder, output)
+        assert manager.all_items == [holder, output]
+        assert manager.references_of(holder) == [output]
+        assert events.of("item_added")[-1] == (output,)
+        assert events.of("reference_added") == [(holder, output)]
+
+    def testTransferredTargetOutlivesHolder(self, manager):
+        holder = OptionalHolder()
+        manager.add_item(holder)
+        output = Item("output")
+        holder.data = manager.register_item(holder, output, transfer_ownership=True)
+        manager.remove_items(holder)
+        assert manager.is_stored(output)
+        assert manager.dependents_of(output) == []
+
+    def testReplacingTransferredTargetKeepsOldOne(self, manager):
+        holder = OptionalHolder()
+        manager.add_item(holder)
+        first, second = Item("first"), Item("second")
+        holder.data = manager.register_item(holder, first, transfer_ownership=True)
+        holder.data = manager.register_item(holder, second, transfer_ownership=True)
+        assert manager.is_stored(first)
+        assert manager.references_of(holder) == [second]
+
+    def testRemovingTransferredTargetKeepsOptionalHolder(self, manager):
+        holder = OptionalHolder()
+        manager.add_item(holder)
+        output = Item("output")
+        holder.data = manager.register_item(holder, output, transfer_ownership=True)
+        manager.remove_items(output)
+        assert manager.is_stored(holder)
+        assert holder.data is None
+
+    def testTransferringStoredItemFails(self, manager):
+        holder, item = stored(manager, "holder", "item")
+        with pytest.raises(AssertionError):
+            manager.register_item(holder, item, transfer_ownership=True)
 
 
 def testDataManagerDoesNotImportQt():

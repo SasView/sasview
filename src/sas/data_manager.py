@@ -1,7 +1,7 @@
 """The central storage of all data in SasView."""
 import logging
 import threading
-from typing import TypeVar, cast
+from typing import Literal, TypeVar, overload
 
 from blinker import Signal
 
@@ -105,21 +105,33 @@ class NewDataManager:
             found |= node.would_remove()
         return [node.item for node in found]
 
-    def reference[U: StoredItem](self, holder: StoredItem, target: U) -> Reference[U]:
+    def get_reference[U: StoredItem](self, holder: StoredItem, target: U) -> Reference[U]:
         """A new reference through which holder borrows target, both already stored. Store it in a `ReferenceField` or
         `ReferenceList` of holder, which stops holding it when it is released, including when holder or target is
         removed. Call `notify_changed(holder)` once holder has stored it."""
         return self._reference(holder, target, Reference)
 
-    def register_owned[U: StoredItem](self, holder: StoredItem, target: U) -> OwnedReference[U]:
-        """Store target, a new object, as part of holder, and return the reference through which holder owns it, to be
-        stored as for `reference`. target is removed along with its last holder. Use `reference` for objects that
-        are already stored."""
+    @overload
+    def register_item[U: StoredItem](self, holder: StoredItem, target: U, *,
+                                     transfer_ownership: Literal[False] = False) -> OwnedReference[U]: ...
+    @overload
+    def register_item[U: StoredItem](self, holder: StoredItem, target: U, *,
+                                     transfer_ownership: Literal[True]) -> Reference[U]: ...
+    def register_item[U: StoredItem](self, holder: StoredItem, target: U, *,
+                                     transfer_ownership: bool = False) -> Reference[U]:
+        """Store target, a new object made by holder, and return the reference through which holder holds it, to be
+        stored as for `get_reference`. By default target is part of holder, held through an `OwnedReference`, and is
+        removed along with its last holder. With transfer_ownership, target is independent of holder: it is stored at
+        the top level as by `add_item`, so it stays when holder is removed, and holder borrows it. Use `get_reference`
+        for objects that are already stored."""
         self._assert_owning_thread()
         assert not self.is_stored(target), f"{target!r} is already stored in the data manager."
         self._node(holder)
+        if transfer_ownership:
+            self.add_item(target)
+            return self._reference(holder, target, Reference)
         self._nodes[id(target)] = ItemNode(self, target)
-        return cast(OwnedReference[U], self._reference(holder, target, OwnedReference))
+        return self._reference(holder, target, OwnedReference)
 
     def _reference(self, holder: StoredItem, target: StoredItem, kind: type[Reference]) -> Reference:
         self._assert_owning_thread()
@@ -141,7 +153,7 @@ class NewDataManager:
         assert len(used) == len(trend.trend.data), "data must include the item holding each of the trend's data."
         self.add_item(trend)
         for datum in used:
-            trend.data.append(self.reference(trend, datum))
+            trend.data.append(self.get_reference(trend, datum))
 
     # Queries. These treat objects that aren't stored as having no references.
 

@@ -11,6 +11,7 @@ from sasdata.data import SasMeasurement
 
 from sas.data_items import FitItem, FitModelParameters, PlotItem, SasDataItem
 from sas.data_manager import NewDataManager
+from sas.data_references import Reference, ReferenceField
 from sas.qtgui.Perspectives.Inversion.DMaxExplorerWidget import DmaxWindow
 from sas.qtgui.Perspectives.Inversion.InversionLogic import InversionLogic
 from sas.qtgui.Perspectives.Inversion.Thread import CalcBatchPr, CalcPr, EstimateNT
@@ -104,6 +105,9 @@ class InversionWidget(Perspective, Ui_PrInversion):
     changeBackgroundMode = Signal()
     showPlotsEvent = Signal()
     fitDataReady = Signal(object, object)
+
+    # The fitted curve of the latest calculation. It is independent data, which stays when the perspective is removed.
+    _output: Reference[SasDataItem] | None = ReferenceField(required=False)
 
     def __init__(self, data_manager: NewDataManager, parent: QWidget | None = None):
         super().__init__(data_manager, parent)
@@ -353,15 +357,16 @@ class InversionWidget(Perspective, Ui_PrInversion):
     def makePlots(self, fit_data: SasMeasurement, pr):
         fit_parameters = InversionFitModelParameters(pr.out)
         measurement = self.associatedDataItem
-        # The new result replaces the previous one; its plot and fit are removed with it.
+        # The new result replaces the previous one; its plot and fit are removed with it, while its curve stays stored.
         self.clearPlots()
+        self._output = self._data_manager.register_item(self, SasDataItem(fit_data), transfer_ownership=True)
         plot = PlotItem()
         self.addPlot(plot)
-        plot.data = self._data_manager.reference(plot, measurement)
+        plot.data = self._data_manager.get_reference(plot, measurement)
         fit_item = FitItem(fit_parameters)
-        plot.fit = self._data_manager.register_owned(plot, fit_item)
-        fit_item.curve = self._data_manager.register_owned(fit_item, SasDataItem(fit_data))
-        fit_item.data = self._data_manager.reference(fit_item, measurement)
+        plot.fit = self._data_manager.register_item(plot, fit_item)
+        fit_item.curve = self._data_manager.get_reference(fit_item, self._output.get())
+        fit_item.data = self._data_manager.get_reference(fit_item, measurement)
         self.showPlotsEvent.emit()
 
     def showPlots(self):

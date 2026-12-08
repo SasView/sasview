@@ -6,7 +6,7 @@ from functools import partial
 from sasdata.data import SasData
 from sasdata.trend import NamedTrend
 
-from sas.data_references import OwnedReference, Reference, ReferenceField, ReferenceList
+from sas.data_references import Reference, ReferenceField, ReferenceList
 from sas.refactored_plotting.PlotModifiers import PlotModifier
 from sas.stored_item import ItemCategory, StoredItem
 
@@ -46,10 +46,10 @@ class TrendItem(StoredItem):
 
 @dataclass(eq=False)
 class FitItem(StoredItem):
-    """The result of fitting a model to data (or a theory, without data). Fill in its curve with `register_owned` once
-    the fit is stored."""
+    """The result of fitting a model to data (or a theory, without data). Fill in its curve once the fit is stored,
+    with `register_item` to make it part of the fit, or `get_reference` for a curve that is stored independently."""
     model_parameters: FitModelParameters
-    curve: OwnedReference[SasDataItem] | None = ReferenceField()
+    curve: Reference[SasDataItem] | None = ReferenceField()
     data: Reference[SasDataItem] | None = ReferenceField()
 
     @property

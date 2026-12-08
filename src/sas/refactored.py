@@ -179,7 +179,7 @@ class Perspective(QDialog, StoredItem, metaclass=_PerspectiveMeta):
         data = _unique(data)
         self.checkCanAccept(data)
         for datum in data:
-            self._data_references.append(self._data_manager.reference(self, datum))
+            self._data_references.append(self._data_manager.get_reference(self, datum))
         for datum in data:
             handler = self.handler_for(datum)
             assert handler is not None, "checkCanAccept only lets accepted data through"
@@ -192,7 +192,7 @@ class Perspective(QDialog, StoredItem, metaclass=_PerspectiveMeta):
         to the perspective, so it is removed (and its window closed) along with
         the perspective, or by `clearPlots`. It must not be stored yet; fill in
         its references after adding it."""
-        self._plot_references.append(self._data_manager.register_owned(self, plot))
+        self._plot_references.append(self._data_manager.register_item(self, plot))
 
     def clearPlots(self):
         """Stop showing this perspective's plots, e.g. before replacing them

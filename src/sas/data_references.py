@@ -108,7 +108,7 @@ class Reference[T]:
 
 
 class OwnedReference[T](Reference[T]):
-    """A reference to a target that is part of its holder. Obtained from `NewDataManager.register_owned`."""
+    """A reference to a target that is part of its holder. Obtained from `NewDataManager.register_item`."""
     __slots__ = ()
 
     _required_by_default = False
