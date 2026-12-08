@@ -22,9 +22,12 @@ class NewSasFitness:
     def numpoints(self) -> int:
         return len(self._data.ordinate.value)
 
+    @property
+    def theory(self) -> npt.NDArray:
+        return call_kernel(self._calculator, {p.name: p.value for p in self._pars})
+
     def residuals(self) -> npt.NDArray[np.floating]:
-        theory = call_kernel(self._calculator, {p.name: p.value for p in self._pars})
-        return (theory - self._data.ordinate.value) / self._data.ordinate.standard_error.value
+        return (self.theory - self._data.ordinate.value) / self._data.ordinate.standard_error.value
 
     def nllf(self) -> float:
         r = self.residuals()
