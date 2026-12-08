@@ -24,7 +24,7 @@ class NewSasFitness:
 
     def residuals(self) -> npt.NDArray[np.floating]:
         theory = call_kernel(self._calculator, {p.name: p.value for p in self._pars})
-        return (theory - self._data.ordinate) / self._data.ordinate.standard_error
+        return (theory - self._data.ordinate.value) / self._data.ordinate.standard_error.value
 
     def nllf(self) -> float:
         r = self.residuals()
