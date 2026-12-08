@@ -239,7 +239,7 @@ class DataExplorerTree(QTreeWidget):
     def sendToPerspective(self, perspective: Perspective, data: list[StoredItem]):
         """Send the given data to the given perspective. If any of the data can't be sent, show an error message instead."""
         try:
-            perspective.acceptData(data)
+            perspective.accept_data(data)
         except ValueError as err:
             box = DataExplorerErrorMessage(self, [err])
             box.show()
@@ -251,7 +251,7 @@ class DataExplorerTree(QTreeWidget):
             datum = cast(StoredItem, item.data(0, Qt.ItemDataRole.UserRole))
             if isinstance(datum, Perspective):
                 continue
-            if perspective is not None and not perspective.canAccept(datum):
+            if perspective is not None and not perspective.can_accept(datum):
                 item.setForeground(0, dimmed)
             else:
                 item.setData(0, Qt.ItemDataRole.ForegroundRole, None)

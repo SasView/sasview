@@ -33,7 +33,7 @@ class DataExplorerMenu(QMenu):
                 new_action = QAction(perspective.display_name, parent)
                 new_action.setData(DataExplorerMenuAction("send_to", perspective))
                 # Enabled as the Send button would be with this perspective as its target.
-                new_action.setEnabled(perspective.canAccept(selection))
+                new_action.setEnabled(perspective.can_accept(selection))
                 send_to_menu.addAction(new_action)
 
         if view_data:

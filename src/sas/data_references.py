@@ -10,8 +10,7 @@ if TYPE_CHECKING:
     from sas.data_manager import NewDataManager
 
 class ItemNode:
-    """A stored object, with the references it holds and the references to it (its dependents). Removing it also removes
-    its parts and the holders that require it, and releases all remaining references from and to it."""
+    """A stored object, with the references it holds and the references to it."""
     __slots__ = ("manager", "item", "references", "dependents")
 
     def __init__(self, manager: "NewDataManager", item: StoredItem):
@@ -47,8 +46,7 @@ class ItemNode:
         return next(ref._downstream for ref in self.dependents if isinstance(ref, OwnedReference))
 
     def release(self, ref: "Reference"):
-        """Drop ref, one of this node's references. Releasing an `OwnedReference` removes its target, even if others use
-        it: every stored object is owned by exactly one node, and lives exactly as long as its owner's reference."""
+        """Drop ref, one of this node's references."""
         assert ref in self.references, "This reference has already been released (or was never referenced by this node)."
         self.references.remove(ref)
         target = ref._upstream
@@ -58,8 +56,7 @@ class ItemNode:
             target.remove()
 
     def would_remove(self) -> set["ItemNode"]:
-        """The nodes `remove` would remove: this node, the nodes that require a removed node, and the parts of removed
-        nodes."""
+        """The nodes `remove` would remove."""
         found: set[ItemNode] = set()
         to_visit: list[ItemNode] = [self]
         while to_visit:
@@ -71,15 +68,19 @@ class ItemNode:
         return found
 
     def remove(self):
-        """Remove this node, then query all dependencies for removal also."""
+        """Remove this node and everything that depends on it."""
         if not self.manager.is_stored(self.item):
-            return  # Already removed, through another holder that required it.
-        self.manager._unstore(self)  # From here on, releasing the references to it doesn't remove it again.
+            return  # already removed, through another holder that required it.
+
+        self.manager._unstore(self)  # avoid multiple removals of this node
         dependents = list(self.dependents)
+
+        # release all references to and from this node
         for ref in dependents + list(self.references):
             ref.release()
         self.manager._node_removed(self)
 
+        # remove downstream nodes that require this node
         for ref in dependents:
             if ref.required:
                 ref._downstream.remove()
@@ -92,15 +93,13 @@ class Reference[T]:
     Removing the upstream item removes the downstream item if the reference is required, and otherwise only releases
     the reference.
     """
-
-    # we use a different terminology inside the Reference classes for clarity
     __slots__ = ("_downstream", "_upstream", "_required", "_on_released")
 
     def __init__(self, downstream: ItemNode, upstream: ItemNode):
         self._downstream = downstream
         self._upstream = upstream
         self._required = True
-        self._on_released: Callable[[], None] | None = None  # Used for internal clean-up when the reference is released.
+        self._on_released: Callable[[], None] | None = None  # used for internal clean-up when the reference is released.
 
     @property
     def required(self) -> bool:
@@ -154,11 +153,10 @@ def _store(ref: Reference, required: bool | None, on_released: Callable[[], None
 
 
 class ReferenceField:
-    """A helper class for storing a `Reference`, which releases the old reference when a new one is assigned, and
-    becomes None when the reference is released elsewhere, e.g. because its target is removed."""
+    """A helper class for storing `Reference` in a field. This automates assignment and cleanup."""
 
     def __init__(self, *, required: bool | None = None):
-        """The `required` argument sets whether the holder requires the target (see `Reference.required`)."""
+        """The `required` argument sets whether the holder requires the target."""
         self._required = required
 
     def __set_name__(self, owner: type, name: str):
@@ -186,9 +184,7 @@ class ReferenceField:
 
 
 class ReferenceList[T](MutableSequence[Reference[T]]):
-    """A list of `Reference`s that releases every reference removed or replaced, and stops holding every reference
-    released elsewhere, e.g. because its target is removed. Each reference is in it at most once. `required` sets
-    whether the holder requires their targets (see `Reference.required`)."""
+    """A helper class for storing lists of `Reference`s in a field. This automates assignment and cleanup."""
 
     def __init__(self, references: Iterable[Reference[T]] = (), *, required: bool | None = None):
         self._required = required
@@ -204,12 +200,15 @@ class ReferenceList[T](MutableSequence[Reference[T]]):
         self.clear()
 
     def _replace(self, references: list[Reference[T]]):
-        """Make references the contents of the list, releasing the references it no longer contains. They are released
-        first, so the list is unchanged if releasing fails."""
+        """Make references the contents of the list, releasing the references it no longer contains."""
         assert len(set(references)) == len(references), "A reference can be in the list only once."
+
+        # release all held references not in the new list
         for ref in list(self._references):
             if ref not in references:
-                ref.release()  # Its handler, _released, takes it out of self._references.
+                ref.release()  # its handler, _released, takes it out of self._references.
+
+        # store all new references not already held
         for ref in references:
             if ref not in self._references:
                 _store(ref, self._required, partial(self._released, ref))

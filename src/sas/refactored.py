@@ -33,22 +33,9 @@ def matches_format(datum: StoredItem, data_format: DataFormat) -> bool:
     return isinstance(datum, data_format)
 
 
-def _unique(data: list[StoredItem]) -> list[StoredItem]:
-    """Drop repeats by identity. The same datum can be selected twice in the
-    tree, e.g. at the top level and again under a trend."""
-    unique: list[StoredItem] = []
-    for datum in data:
-        if not any(datum is seen for seen in unique):
-            unique.append(datum)
-    return unique
-
-# TODO: None of these classes belong in here. This is a temporary location of
-# them so I can sketch out what they should look like.
-
+# TODO: This can be removed entirely once the Perspectives are split into data/Qt components
 class _PerspectiveMeta(ABCMeta, type(QDialog)):
-    """The metaclass of `Perspective`, which is both a Qt class and a `StoredItem`. ABCMeta comes first, as Qt's
-    metaclass doesn't pass class creation on to it, which would leave subclasses sharing the isinstance cache of
-    `StoredItem`."""
+    """The metaclass of `Perspective`, which is both a Qt class and a `StoredItem`."""
 
 
 class Perspective(QDialog, StoredItem, metaclass=_PerspectiveMeta):
@@ -56,7 +43,6 @@ class Perspective(QDialog, StoredItem, metaclass=_PerspectiveMeta):
         super().__init__(parent)
         self._data_manager = data_manager
         self.perspective_number: int = -1 # Assigned by number_perspective.
-        # The data sent to this perspective, and the plots it shows.
         self._data_references: ReferenceList[StoredItem] = ReferenceList()
         self._plot_references: ReferenceList[PlotItem] = ReferenceList()
         self.finished.connect(self.onDone)
@@ -111,7 +97,7 @@ class Perspective(QDialog, StoredItem, metaclass=_PerspectiveMeta):
         self._data_manager.remove_items(self)
         logging.info(f'Perspective {self.title} done.')
 
-    def _rejectionReason(self, data: list[StoredItem]) -> str | None:
+    def _rejection_reason(self, data: list[StoredItem]) -> str | None:
         existing = self.associatedData
         if not self.supports_multiple_data and len(existing) + len(data) > 1:
             return f"{self.title} doesn't support multiple data being sent to it."
@@ -124,41 +110,41 @@ class Perspective(QDialog, StoredItem, metaclass=_PerspectiveMeta):
                 return f"This data has already been sent to {self.display_name}."
         return None
 
-    def canAccept(self, data: StoredItem | list[StoredItem]) -> bool:
+    def can_accept(self, data: StoredItem | list[StoredItem]) -> bool:
         """Whether all of the given data can be sent to this perspective in one go."""
         if not isinstance(data, list):
             data = [data]
-        data = _unique(data)
-        return len(data) > 0 and self._rejectionReason(data) is None
+        data = list(set(data))  # The same datum can be selected twice, e.g. at the top level and under a trend.
+        return len(data) > 0 and self._rejection_reason(data) is None
 
-    def checkCanAccept(self, data: StoredItem | list[StoredItem]):
+    def check_can_accept(self, data: StoredItem | list[StoredItem]):
         """Raise a ValueError if the given data can't all be sent to this
         perspective in one go."""
         if not isinstance(data, list):
             data = [data]
-        reason = self._rejectionReason(_unique(data))
+        reason = self._rejection_reason(list(set(data)))
         if reason is not None:
             raise ValueError(reason)
-        # Checked only here, not in canAccept, so Send stays enabled and the user gets told why.
+        # Checked only here, not in can_accept, so Send stays enabled and the user gets told why.
         for datum in data:
             reason = self.rejection_reason(datum)
             if reason is not None:
                 raise ValueError(reason)
 
-    def acceptData(self, data: StoredItem | list[StoredItem]):
+    def accept_data(self, data: StoredItem | list[StoredItem]):
         """Send all of the given data to this perspective, or none of it. Raises
-        a ValueError if it can't all be accepted (see `checkCanAccept`), before
+        a ValueError if it can't all be accepted (see `check_can_accept`), before
         anything is sent. Each datum is then passed to its handler (see
         `accepted_data`)."""
         if not isinstance(data, list):
             data = [data]
-        data = _unique(data)
-        self.checkCanAccept(data)
+        data = list(set(data))
+        self.check_can_accept(data)
         for datum in data:
             self._data_references.append(self._data_manager.add_reference(self, datum))
         for datum in data:
             handler = self.handler_for(datum)
-            assert handler is not None, "checkCanAccept only lets accepted data through"
+            assert handler is not None, "check_can_accept only lets accepted data through"
             handler(datum)
         # What this perspective accepts has changed, now that the references are stored.
         self._data_manager.notify_changed(self)

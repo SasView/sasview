@@ -189,7 +189,7 @@ class NewDataExplorer(QWidget):
             return
         self.send_button.setToolTip(f"Send the selected data to {target.display_name}")
         # Mixed selections are rejected outright: everything selected must be accepted.
-        self.send_button.setEnabled(target.canAccept(self.tree_view.currentStoredItems))
+        self.send_button.setEnabled(target.can_accept(self.tree_view.currentStoredItems))
 
     @Slot()
     def onSend(self):

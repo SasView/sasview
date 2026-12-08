@@ -257,6 +257,20 @@ class RemovalTest:
         # Told only once its reference is gone.
         assert events.events[-1] == ("item_changed", holder)
 
+    def testOwnerKeepsGoingWhenItsPartLosesWhatItRequires(self, manager, events):
+        (item,) = stored(manager, "item")
+        holder = Holder()
+        manager.register_item(None, holder)
+        part = Item("part")
+        holder.items.append(manager.register_item(holder, part))
+        manager.add_reference(part, item)
+
+        assert set(manager.would_remove(item)) == {item, part}
+        manager.remove_items(item)
+        assert manager.all_items == [holder]
+        assert list(holder.items) == []
+        assert events.of("item_changed") == [(holder,)]
+
     def testRemovingOwnerRemovesBorrowedPart(self, manager, events):
         owner = Item("owner")
         manager.register_item(None, owner)
@@ -266,7 +280,7 @@ class RemovalTest:
         manager.register_item(owner, part)
         borrower.data = manager.add_reference(borrower, part)
 
-        assert manager.would_remove(owner) == [owner]  # The part goes with its owner, so it isn't listed.
+        assert set(manager.would_remove(owner)) == {owner, part}
         manager.remove_items(owner)
         assert not manager.is_stored(part)
         assert borrower.data is None
@@ -279,7 +293,7 @@ class RemovalTest:
         manager.register_item(owner, part)
         manager.add_reference(user, part)
 
-        assert set(manager.would_remove(owner)) == {owner, user}
+        assert set(manager.would_remove(owner)) == {owner, part, user}
         manager.remove_items(owner)
         assert manager.all_items == []
 
@@ -327,7 +341,7 @@ class RemovalTest:
         manager.add_reference(middle, item)
         manager.add_reference(holder, middle)
 
-        assert set(manager.would_remove(item)) == {item, middle, holder}
+        assert set(manager.would_remove(item)) == {item, middle, holder, holder.owned.get()}
         manager.remove_items(item)
         assert manager.all_items == []
         assert events.of("item_changed") == []  # holder lost an optional reference, but is removed too.

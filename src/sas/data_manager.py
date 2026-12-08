@@ -41,14 +41,13 @@ class NewDataManager:
     weakly, so connect bound methods or functions, not lambdas."""
 
     def __init__(self):
-        # Keyed by id, since stored objects aren't necessarily hashable. The nodes keep the objects alive, so ids aren't reused.
-        self._nodes: dict[int, ItemNode] = {}
-        # Owns the top-level items. It isn't one of the stored nodes, so it can't be referenced or removed.
-        self._root = ItemNode(self, _Root())
+        self._nodes: dict[int, ItemNode] = {} # Keyed by id, since stored objects aren't necessarily hashable.
+        self._root = ItemNode(self, _Root()) # Owns the top-level items and cannot be removed. 
         self._thread_id = threading.get_ident()  # The only thread allowed to modify the data manager.
 
         self.item_added = Signal()  # (item): item was added to the top level.
         self.item_removed = Signal()  # (item): item was removed, after the references it held were released.
+
         # For the reference signals, kind is the type of the reference (see `Reference`).
         self.reference_added = Signal()  # (holder, target=target, kind=kind): holder now references target.
         self.reference_removed = Signal()  # (holder, target=target, kind=kind): holder no longer references target.
@@ -67,8 +66,7 @@ class NewDataManager:
         return node
 
     def _release(self, ref: Reference):
-        """Release ref for its holder; see `Reference.release`. Releasing a top-level item's reference from the root
-        removes the item, as `remove_items` does."""
+        """Release ref for its holder. Releasing a top-level item's reference from the root removes the item entirely."""
         self._assert_owning_thread()
         if ref._downstream is self._root and self.is_stored(ref._upstream.item):
             self.remove_items(ref._upstream.item)  # Releases ref along with the item's other references.
@@ -83,7 +81,7 @@ class NewDataManager:
             _send(self.reference_removed, ref._downstream.item, target=ref._upstream.item, kind=type(ref))
 
     def _unstore(self, node: ItemNode):
-        """Called by a node when its removal starts."""
+        """Called by a node when its removal starts. Necessary to avoid multiple removals of the same node."""
         del self._nodes[id(node.item)]
 
     def _node_removed(self, node: ItemNode):
@@ -93,8 +91,8 @@ class NewDataManager:
     # Modification
 
     def remove_items(self, *items: StoredItem):
-        """Remove items, along with what `would_remove` lists and the parts of everything removed. Other holders lose
-        their references to them, and are sent `item_changed`."""
+        """Remove items, along with the rest of what `would_remove` lists. Other holders lose their references to them,
+        and are sent `item_changed`."""
         self._assert_owning_thread()
         nodes = [self._node(item) for item in items]
         removed: set[ItemNode] = set().union(*(node.would_remove() for node in nodes))
@@ -105,45 +103,49 @@ class NewDataManager:
             self.notify_changed(holder.item)
 
     def would_remove(self, *items: StoredItem) -> list[StoredItem]:
-        """What `remove_items(*items)` would remove: items and every holder that requires something removed (see
-        `Reference.required`). Parts removed along with their owner aren't listed. Nothing is changed."""
-        nodes = [self._node(item) for item in items]
-        found: set[ItemNode] = set().union(*(node.would_remove() for node in nodes))
-        return [node.item for node in found if node in nodes or node.owner not in found]
+        """What `remove_items(*items)` would remove. Nothing is changed."""
+        found: set[ItemNode] = set().union(*(self._node(item).would_remove() for item in items))
+        return [node.item for node in found]
 
     def add_reference[U: StoredItem](self, holder: StoredItem, target: U) -> Reference[U]:
-        """A new reference through which holder borrows target, both already stored. Store it in a `ReferenceField` or
-        `ReferenceList` of holder, which stops holding it when it is released, including when holder or target is
-        removed. Call `notify_changed(holder)` once holder has stored it."""
+        """A new reference through which holder borrows target."""
         return self._reference(holder, target, Reference)
 
     @overload
-    def register_item[U: StoredItem](self, holder: StoredItem | None, target: U, *,
-                                     transfer_ownership: Literal[False] = False) -> OwnedReference[U]: ...
+    def register_item[U: StoredItem](self, owner: None, target: U) -> OwnedReference[U]:
+        """Store target as a top-level item, removed when the returned reference is released."""
     @overload
-    def register_item[U: StoredItem](self, holder: StoredItem, target: U, *,
-                                     transfer_ownership: Literal[True]) -> IndependentReference[U]: ...
-    def register_item[U: StoredItem](self, holder: StoredItem | None, target: U, *,
+    def register_item[U: StoredItem](self, owner: StoredItem, target: U, *,
+                                     transfer_ownership: Literal[False] = False) -> OwnedReference[U]:
+        """Store target as a part of owner, removed with owner or when the returned reference is released."""
+    @overload
+    def register_item[U: StoredItem](self, owner: StoredItem, target: U, *,
+                                     transfer_ownership: Literal[True]) -> IndependentReference[U]:
+        """Hand target over to the data manager as a top-level item; owner keeps an unrequired reference to it."""
+    def register_item[U: StoredItem](self, owner: StoredItem | None, target: U, *,
                                      transfer_ownership: bool = False) -> Reference[U]:
-        """Store target, a new object made by holder, and return the reference through which holder holds it, to be
-        stored as for `add_reference`. By default target is part of holder, held through an `OwnedReference`, and is
-        removed when holder releases that reference or is removed. Without a holder, target is a top-level item owned by the data manager, and
-        releasing the returned reference removes it as `remove_items` does. With transfer_ownership, holder hands
-        target over to the data manager: it is a top-level item, so it stays when holder is removed, and holder holds it
-        through an `IndependentReference`. Use `add_reference` for objects that are already stored."""
+        """Store target, a new object. The overloads describe the effect of owner and transfer_ownership."""
         self._assert_owning_thread()
         assert not self.is_stored(target), f"{target!r} is already stored in the data manager."
-        assert holder is not None or not transfer_ownership, "Without a holder, the data manager already owns target."
-        if holder is not None:
-            self._node(holder)  # Asserts that holder is stored, before anything is changed.
+        assert owner is not None or not transfer_ownership, "Without an owner, the data manager already owns target."
+        assert owner is None or self.is_stored(owner), f"{owner!r} is not stored in the data manager."
+
         target_node = self._nodes[id(target)] = ItemNode(self, target)
-        if holder is not None and not transfer_ownership:
-            return self._reference(holder, target, OwnedReference)
+
+        # owner keeps target as part of itself
+        if owner is not None and not transfer_ownership:
+            return self._reference(owner, target, OwnedReference)
+        
         root_ref = self._root.hold(target_node, OwnedReference)
         _send(self.item_added, target)
-        if holder is None:
+
+        # the data manager owns target: there is no owner, or owner hands target over.
+        if owner is None:
             return root_ref
-        return self._reference(holder, target, IndependentReference)
+
+        # reaching here implies transfer_ownership = True, so the producer wants to hand over ownership to root
+        # we return an IndependentReference so the GUI can track this special case
+        return self._reference(owner, target, IndependentReference)
 
     def _reference(self, holder: StoredItem, target: StoredItem, kind: type[Reference]) -> Reference:
         self._assert_owning_thread()
@@ -171,7 +173,7 @@ class NewDataManager:
         return [ref._upstream.item for ref in node.references if isinstance(ref._upstream.item, of_type)]
 
     def owns(self, holder: StoredItem, target: StoredItem) -> bool:
-        """Whether target is part of holder (see `OwnedReference`)."""
+        """Whether target is owned by the holder."""
         node = self._nodes.get(id(holder))
         if node is None:
             return False
@@ -193,12 +195,12 @@ class NewDataManager:
         ordered: list[ItemNode] = []
         visited: set[ItemNode] = set()
 
+        # requires non-cyclic reference graphs
         def visit(node: ItemNode):
             for ref in node.dependents:
                 holder = ref._downstream
                 if holder is not self._root and holder not in visited:
                     visited.add(holder)
-                    # References can't form cycles, so this ends, and puts every holder of a node before the node itself.
                     visit(holder)
                     ordered.append(holder)
 
