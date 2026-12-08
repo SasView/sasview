@@ -87,8 +87,7 @@ class ItemNode:
 
 class Reference[T]:
     """
-    A downstream item's use of an upstream item. The downstream item holds the reference; the upstream item stays
-    stored while any reference to it exists.
+    A reference held by a downstream item to an upstream item. 
     Removing the downstream item releases the reference.
     Removing the upstream item removes the downstream item if the reference is required, and otherwise only releases
     the reference.
@@ -109,14 +108,12 @@ class Reference[T]:
         return self._required
 
     def _set_required(self, required: bool):
-        """Set `required`, as the field storing the reference says."""
         self._required = required
 
     def get(self) -> T:
         return self._upstream.item
 
     def release(self):
-        """Release the reference."""
         self._downstream.manager._release(self)
 
 
@@ -133,24 +130,23 @@ class _UnrequiredReference[T](Reference[T]):
 
 
 class OwnedReference[T](_UnrequiredReference[T]):
-    """A reference to an upstream item that is part of the downstream item.
-    Removing the downstream item also removes the upstream item.
-    Removing the upstream item does not remove the downstream item.
+    """
+    A reference to a new object made and owned by an item.
+    Releasing the reference, including by removing the item, removes the object.
     """
     __slots__ = ()
 
 
 class IndependentReference[T](_UnrequiredReference[T]):
-    """A reference to an upstream item the downstream item made and handed over to the data manager.
-    Removing the downstream item does not remove the upstream item.
-    Removing the upstream item does not remove the downstream item.
+    """
+    A reference to a new object made by an item and handed over to the root, which owns it.
+    It behaves as a unrequired standard reference; the distinction is only to let the GUI group the object under the item that made it.
     """
     __slots__ = ()
 
 
 def _store(ref: Reference, required: bool | None, on_released: Callable[[], None]):
-    """Prepare ref for being stored in a field: apply the field's `required` setting, and record on_released, the
-    field's handler for ref being released."""
+    """Prepare ref for being stored in a field."""
     assert ref._on_released is None, "A reference can be in only one field."
     if required is not None:
         ref._set_required(required)

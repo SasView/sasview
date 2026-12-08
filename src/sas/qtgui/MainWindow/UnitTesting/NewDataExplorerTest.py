@@ -313,6 +313,33 @@ class ExplorerTreeTest:
         assert not fit_item.child(0).font(0).italic()
         assert fit_item.child(1).font(0).italic()
 
+    def testHandedOverItemIsShownOnlyUnderItsMaker(self, explorer, manager):
+        maker, user = load(manager, "maker", "user")
+        output = Sample("output")
+        manager.register_item(maker, output, transfer_ownership=True)
+        manager.get_reference(user, output)
+
+        (top_level,) = [item for item in items_showing(explorer, output) if item.parent() is None]
+        assert top_level.isHidden()
+        (under_maker,) = [item for item in items_showing(explorer, output) if item.parent() is not None
+                          and item.parent().data(0, Qt.ItemDataRole.UserRole) is maker]
+        assert not under_maker.isHidden() and not under_maker.font(0).italic()
+        (under_user,) = [item for item in items_showing(explorer, output) if item.parent() is not None
+                         and item.parent().data(0, Qt.ItemDataRole.UserRole) is user]
+        assert under_user.font(0).italic()
+
+    def testHandedOverItemMovesToTopLevelWhenMakerIsRemoved(self, explorer, manager):
+        (maker,) = load(manager, "maker")
+        output = Sample("output")
+        manager.register_item(maker, output, transfer_ownership=True)
+        explorer.tree_view.setShownTypes({ItemCategory.PERSPECTIVE})
+
+        manager.remove_items(maker)
+        (top_level,) = items_showing(explorer, output)
+        assert top_level.isHidden()  # Still filtered out.
+        explorer.tree_view.setShownTypes(set(ItemCategory))
+        assert not top_level.isHidden()
+
     def testNameFollowsReferencesOnceFilledIn(self, explorer, manager):
         (sample,) = load(manager, "sample")
         plot = PlotItem()

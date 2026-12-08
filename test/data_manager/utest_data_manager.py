@@ -118,7 +118,7 @@ class TopLevelTest:
         holder, item = stored(manager, "holder", "item")
         manager.get_reference(holder, item)
         manager.remove_items(holder)
-        assert events.events[-2:] == [("reference_removed", holder, item), ("item_removed", holder)]
+        assert events.events[-2:] == [("reference_removed", holder, item, Reference), ("item_removed", holder)]
 
     def testRemovingUnstoredItemFails(self, manager):
         with pytest.raises(AssertionError):
@@ -147,13 +147,13 @@ class ReferenceTest:
         ref.release()
         with pytest.raises(AssertionError):
             ref.release()
-        assert events.of("reference_removed") == [(holder, item)]
+        assert events.of("reference_removed") == [(holder, item, Reference)]
 
-    def testReferenceSignalsNameHolderAndTarget(self, manager, events):
+    def testReferenceSignalsNameHolderTargetAndKind(self, manager, events):
         holder, item = stored(manager, "holder", "item")
         manager.get_reference(holder, item).release()
-        assert events.of("reference_added") == [(holder, item)]
-        assert events.of("reference_removed") == [(holder, item)]
+        assert events.of("reference_added") == [(holder, item, Reference)]
+        assert events.of("reference_removed") == [(holder, item, Reference)]
 
     def testReleasingOwnersReferenceRemovesBorrowedPart(self, manager):
         owner = Item("owner")
@@ -624,7 +624,7 @@ class TransferOwnershipTest:
         assert manager.all_items == [holder, output]
         assert manager.references_of(holder) == [output]
         assert events.of("item_added")[-1] == (output,)
-        assert events.of("reference_added") == [(holder, output)]
+        assert events.of("reference_added") == [(holder, output, IndependentReference)]
 
     def testTransferredTargetOutlivesHolder(self, manager, holder):
         output = Item("output")

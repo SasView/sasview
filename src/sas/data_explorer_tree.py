@@ -10,6 +10,7 @@ from sas.data_explorer_error_message import DataExplorerErrorMessage
 from sas.data_explorer_menu import DataExplorerMenu, DataExplorerMenuAction
 from sas.data_items import PlotItem, SasDataItem, TrendItem
 from sas.data_manager import NewDataManager as DataManager
+from sas.data_references import IndependentReference, Reference
 from sas.qtgui.MainWindow.DataViewer import DataViewer
 from sas.qtgui.MainWindow.TrendCreation import TrendCreation
 from sas.refactored import Perspective
@@ -44,6 +45,9 @@ class DataExplorerTree(QTreeWidget):
         self._addLoadRow()
 
         self._shown_types: set[ItemCategory] = set(ItemCategory)
+        # The objects an item made and handed over to the data manager (see `IndependentReference`), keyed by id, with
+        # that item. Each is shown under that item instead of at the top level, until the item releases it.
+        self._handed_over: dict[int, tuple[StoredItem, StoredItem]] = {}
 
     @property
     def _data_explorer(self) -> "NewDataExplorer":
@@ -100,7 +104,18 @@ class DataExplorerTree(QTreeWidget):
         return item
 
     def _makeChild(self, holder: StoredItem, target: StoredItem) -> QTreeWidgetItem:
-        return self._makeItem(target, borrowed=not self._data_manager.owns(holder, target))
+        made_by_holder = self._data_manager.owns(holder, target) or self._handedOverBy(target) is holder
+        return self._makeItem(target, borrowed=not made_by_holder)
+
+    def _handedOverBy(self, datum: StoredItem) -> StoredItem | None:
+        """The item that made datum and handed it over to the data manager, while it holds datum."""
+        maker, _ = self._handed_over.get(id(datum), (None, None))
+        return maker
+
+    def _applyFilterAtTopLevel(self, datum: StoredItem):
+        for item in self._itemsOf(datum):
+            if item.parent() is None:
+                self._apply_filter(item, recursive=True)
 
     def _allDataItems(self, root: QTreeWidgetItem | None = None) -> Iterator[QTreeWidgetItem]:
         """All the data items under root (the whole tree by default), at any depth."""
@@ -123,7 +138,10 @@ class DataExplorerTree(QTreeWidget):
             if item.parent() is None:
                 root.removeChild(item)
 
-    def addReference(self, holder: StoredItem, target: StoredItem):
+    def addReference(self, holder: StoredItem, target: StoredItem, kind: type[Reference]):
+        if issubclass(kind, IndependentReference):
+            self._handed_over[id(target)] = (holder, target)
+            self._applyFilterAtTopLevel(target)
         for item in self._itemsOf(holder):
             child = self._makeChild(holder, target)
             item.addChild(child)
@@ -131,12 +149,15 @@ class DataExplorerTree(QTreeWidget):
         # The new reference may have changed some names, so update those.
         self.updateNames()
 
-    def removeReference(self, holder: StoredItem, target: StoredItem):
+    def removeReference(self, holder: StoredItem, target: StoredItem, kind: type[Reference]):
         for item in self._itemsOf(holder):
             for child in self._dataItems(item):
                 if child.data(0, Qt.ItemDataRole.UserRole) is target:
                     item.removeChild(child)
                     break
+        if issubclass(kind, IndependentReference):
+            del self._handed_over[id(target)]
+            self._applyFilterAtTopLevel(target)
         self.updateNames()
 
     def setShownTypes(self, shown_types: set[ItemCategory]):
@@ -148,7 +169,8 @@ class DataExplorerTree(QTreeWidget):
 
     def _apply_filter(self, item: QTreeWidgetItem, recursive: bool = False):
         datum = cast(StoredItem, item.data(0, Qt.ItemDataRole.UserRole))
-        item.setHidden(datum.category not in self._shown_types)
+        shown_elsewhere = item.parent() is None and id(datum) in self._handed_over  # Under the item that made it.
+        item.setHidden(shown_elsewhere or datum.category not in self._shown_types)
 
         # deselect all hidden items to avoid accidental interactions with them
         if not self._is_visible(item):

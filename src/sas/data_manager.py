@@ -49,8 +49,9 @@ class NewDataManager:
 
         self.item_added = Signal()  # (item): item was added to the top level.
         self.item_removed = Signal()  # (item): item was removed, after the references it held were released.
-        self.reference_added = Signal()  # (holder, target=target): holder now references target.
-        self.reference_removed = Signal()  # (holder, target=target): holder no longer references target.
+        # For the reference signals, kind is the type of the reference (see `Reference`).
+        self.reference_added = Signal()  # (holder, target=target, kind=kind): holder now references target.
+        self.reference_removed = Signal()  # (holder, target=target, kind=kind): holder no longer references target.
         self.item_changed = Signal()  # (item): item changed.
 
     # Internals
@@ -79,7 +80,7 @@ class NewDataManager:
     def _reference_released(self, ref: Reference):
         """Called by a node once it has released ref."""
         if ref._downstream is not self._root:  # The root's references end with their target, announced by item_removed.
-            _send(self.reference_removed, ref._downstream.item, target=ref._upstream.item)
+            _send(self.reference_removed, ref._downstream.item, target=ref._upstream.item, kind=type(ref))
 
     def _unstore(self, node: ItemNode):
         """Called by a node when its removal starts."""
@@ -149,7 +150,7 @@ class NewDataManager:
         holder_node = self._node(holder)
         target_node = self._node(target)
         ref = holder_node.hold(target_node, kind)
-        _send(self.reference_added, holder, target=target)
+        _send(self.reference_added, holder, target=target, kind=kind)
         return ref
 
     def notify_changed(self, item: StoredItem):
