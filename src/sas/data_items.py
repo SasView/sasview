@@ -1,7 +1,6 @@
 """Objects stored in the data manager, such as loaded data, fits and plots."""
 from abc import ABC
 from dataclasses import dataclass, field
-from functools import partial
 from typing import TYPE_CHECKING
 
 from sasdata.data import SasData
@@ -90,7 +89,7 @@ class PlotItem(StoredItem):
     """Description of a plot: what is plotted and how."""
     data: Reference[SasDataItem] | None = ReferenceField()
     fit: Reference[FitItem] | None = ReferenceField()
-    modifiers: ReferenceList[PlotModifier] = field(default_factory=partial(ReferenceList, required=False))
+    modifiers: ReferenceList[PlotModifier] = field(default_factory=ReferenceList)  # Parts of the plot.
 
     @property
     def display_name(self) -> str:

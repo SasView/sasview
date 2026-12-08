@@ -190,8 +190,8 @@ class PerspectiveTest:
         perspective = open_perspective(manager)
         plot = add_plot(manager, perspective, sample)
         modifier = Sample("modifier")
-        manager.register_item(None, modifier)
-        plot.modifiers.append(manager.get_reference(plot, modifier))
+        plot.modifiers.append(manager.register_item(plot, modifier))
+        assert manager.owns(plot, modifier) and modifier not in manager.all_items
 
         manager.remove_items(modifier)
         assert list(plot.modifiers) == []  # Drawing the plot goes through every modifier.

@@ -209,9 +209,8 @@ class DataExplorerTree(QTreeWidget):
                 modifier_result = dialog.exec()
                 if modifier_result == QDialog.DialogCode.Accepted:
                     modifier = dialog.proposed_modifier
-                    self._data_manager.register_item(None, modifier)
                     plot = cast(PlotItem, self.currentStoredItem)
-                    plot.modifiers.append(self._data_manager.get_reference(plot, modifier))
+                    plot.modifiers.append(self._data_manager.register_item(plot, modifier))
                     self._data_manager.notify_changed(plot)
 
     def sendToPerspective(self, perspective: Perspective, data: list[StoredItem]):
