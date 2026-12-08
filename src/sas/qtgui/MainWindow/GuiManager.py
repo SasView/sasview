@@ -15,9 +15,11 @@ from PySide6.QtWidgets import (
     QMdiSubWindow,
     QMessageBox,
     QProgressBar,
-    QProgressDialog,
+    QPushButton,
     QTabWidget,
     QTextBrowser,
+    QVBoxLayout,
+    QWidget,
 )
 from shiboken6 import isValid
 from twisted.internet import reactor
@@ -84,8 +86,36 @@ from sas.system.version import __version__ as SASVIEW_VERSION
 
 logger = logging.getLogger(__name__)
 
-# How often (in ms) quitting checks whether the fits have stopped.
-FIT_STOP_POLL_MS = 50
+# How often (in ms) quitting checks whether loading and fitting have stopped.
+QUIT_POLL_MS = 50
+
+
+class ClosingDialog(QDialog):
+    """
+    Shown while quitting waits for loading and fitting to stop. Application-modal, so no new work can be
+    started meanwhile. Its one button quits without waiting; Esc does nothing.
+    """
+
+    def __init__(self, parent: QWidget, quit_now):
+        # No close button in the title bar: the only way out is "Quit now"
+        flags = Qt.WindowType.Dialog | Qt.WindowType.CustomizeWindowHint | Qt.WindowType.WindowTitleHint
+        super().__init__(parent, flags)
+        self.setWindowTitle("Closing SasView")
+        self.setWindowModality(Qt.WindowModality.ApplicationModal)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        busy = QProgressBar(self)
+        busy.setRange(0, 0)
+        busy.setTextVisible(False)
+        self.quit_button = QPushButton("Quit now", self)
+        self.quit_button.setToolTip("Quit without waiting. Files still being read are not loaded.")
+        self.quit_button.clicked.connect(quit_now)
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel("Waiting for loading and fitting to stop…", self))
+        layout.addWidget(busy)
+        layout.addWidget(self.quit_button, 0, Qt.AlignmentFlag.AlignRight)
+
+    def reject(self):
+        """Esc would only hide the dialog and lift its modality; quitting goes on regardless."""
 
 
 class GuiManager:
@@ -438,7 +468,7 @@ class GuiManager:
         self._quit_finished = False
         self._quit_draining = False
         self._restart_requested = False
-        self._waiting_dialog: QProgressDialog | None = None
+        self._waiting_dialog: ClosingDialog | None = None
 
     def onLoadStarted(self, request_id: int, paths: list[str]):
         self.communicator.statusBarUpdateSignal.emit(f"Scanning {len(paths)} item(s)…")
@@ -719,20 +749,51 @@ class GuiManager:
         config.SHOW_EXIT_MESSAGE = answer.ask_again
         self._restart_requested = restart
 
-        if self._load_controller.isIdle() and fits_idle():
+        if self._backgroundIdle():
             self._finishQuit()
             return True
 
         self._quit_draining = True
-        stop_all_fits()
-        # Connect before shutdown(), so drained can't be missed even if it were ever emitted synchronously
-        self._load_controller.drained.connect(self._onLoaderDrained, Qt.ConnectionType.SingleShotConnection)
-        self._showWaitingForBackgroundWork()
         self._load_controller.shutdown()
+        stop_all_fits()
+        self._waiting_dialog = ClosingDialog(self._parent, self._quitNow)
+        self._waiting_dialog.show()
+        self.communicator.statusBarUpdateSignal.emit("SasView is closing")
+        # Not called directly: closing the window from within its own closeEvent would recurse.
+        QTimer.singleShot(QUIT_POLL_MS, self._closeWhenIdle)
         return False
 
+    def _backgroundIdle(self) -> bool:
+        return self._load_controller.isIdle() and fits_idle()
+
+    def _closeWhenIdle(self):
+        """Polled while quitting. Closes the window once the loader and the fits have stopped."""
+        if self._quit_finished:
+            return
+        # Again on every poll, in case a fit started after the quit began
+        stop_all_fits()
+        if not self._backgroundIdle():
+            QTimer.singleShot(QUIT_POLL_MS, self._closeWhenIdle)
+            return
+        self._finishQuit()
+        # closeEvent -> quitApplication() -> True, so the window is accepted this time
+        self._parent.close()
+
+    def _quitNow(self):
+        """
+        Quit without waiting. A thread can't be stopped from outside, and Qt waits for its thread pools when
+        they are destroyed at exit, so the process ends here rather than through the event loop.
+        """
+        if self._backgroundIdle():
+            self._closeWhenIdle()
+            return
+        logger.warning("Quitting without waiting for loading or fitting to stop")
+        self._finishQuit()
+        logging.shutdown()
+        os._exit(0)
+
     def _finishQuit(self):
-        """The close sequence. Runs at most once, and only once the loader and the fits are idle."""
+        """The close sequence. Runs at most once: when the loader and the fits are idle, or on "Quit now"."""
         if self._quit_finished:
             return
         self._quit_finished = True
@@ -748,29 +809,8 @@ class GuiManager:
         reactor.callFromThread(reactor.stop)
 
         if self._restart_requested:
-            # The loader's worker thread and the fits have already exited
+            # Replaces the process, so running threads don't matter
             restart_main()
-
-    def _onLoaderDrained(self):
-        """Close once the fits have stopped."""
-        if not fits_idle():
-            QTimer.singleShot(FIT_STOP_POLL_MS, self._onLoaderDrained)
-            return
-        self._finishQuit()
-        # closeEvent -> quitApplication() -> True, so the window is accepted this time
-        self._parent.close()
-
-    def _showWaitingForBackgroundWork(self):
-        """A non-modal note that SasView closes once loading and fitting have stopped. Closing it changes nothing."""
-        dialog = QProgressDialog("Waiting for loading and fitting to stop…", None, 0, 0, self._parent)
-        dialog.setWindowTitle("Closing SasView")
-        dialog.setCancelButton(None)
-        dialog.setWindowModality(Qt.WindowModality.NonModal)
-        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        dialog.setMinimumDuration(0)
-        dialog.show()
-        self._waiting_dialog = dialog
-        self.communicator.statusBarUpdateSignal.emit("SasView is closing")
 
 
     def checkUpdate(self):

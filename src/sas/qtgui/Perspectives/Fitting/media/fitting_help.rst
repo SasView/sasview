@@ -655,7 +655,8 @@ of the statistical $\chi^2$ parameter returned by the optimiser.
 
 While a fit is running the *Fit* button reads *Stop fit*; click it to stop the fit.
 If you exit SasView during a fit, the fit is stopped and SasView closes once it
-has stopped.
+has stopped. If stopping takes too long, click *Quit now* in the *Closing SasView*
+message to close straight away.
 
 Now check the box for another model parameter and click *Fit* again. Repeat this
 process until most or all parameters are checked and have been optimised. As the

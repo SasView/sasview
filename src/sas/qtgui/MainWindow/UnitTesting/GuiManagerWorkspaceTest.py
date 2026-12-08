@@ -259,3 +259,23 @@ class GuiManagerWorkspaceTest:
         assert fits_idle()
         handler.stop.assert_called_once()
         gui.saveCustomConfig.assert_called_once()
+
+    def testQuitStopsAFitStartedWhileClosing(self, gui, qtbot, monkeypatch):
+        monkeypatch.setattr(GuiManagerModule, "hidable_dialog",
+                            lambda *args, **kwargs: SimpleNamespace(result=True, ask_again=True))
+        monkeypatch.setattr(GuiManagerModule, "reactor", mock.MagicMock())
+        gui.saveCustomConfig = mock.MagicMock()
+        first = FakeFitter()
+        _, first_handler = start_fit(first, mock.MagicMock())
+        assert first.started.wait(5)
+
+        assert gui.quitApplication() is False
+        # The dialog blocks the GUI, but a fit can still be started, e.g. by code already running
+        assert gui._waiting_dialog.windowModality() == Qt.WindowModality.ApplicationModal
+        second = FakeFitter()
+        _, second_handler = start_fit(second, mock.MagicMock())
+
+        qtbot.waitUntil(lambda: not gui._workspace.isVisible(), timeout=5000)
+        assert fits_idle()
+        first_handler.stop.assert_called_once()
+        second_handler.stop.assert_called_once()

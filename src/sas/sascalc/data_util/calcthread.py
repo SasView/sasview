@@ -141,7 +141,7 @@ class CalcThread:
             self._start_thread()
 
     def _start_thread(self):
-        """Run _run on a new thread. Subclasses may run it elsewhere, such as on a thread pool."""
+        """Run _run on a new thread. Tests override this to control when the work starts."""
         thread.start_new_thread(self._run, ())
 
     def requeue(self, *args, **kwargs):

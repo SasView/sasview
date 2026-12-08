@@ -351,7 +351,23 @@ class DataLoadControllerTest:
         (result,) = wait_finished(qtbot, recorder, controller.submit([str(tmp_path)]))
 
         assert result.outcome is LoadOutcome.FAILED
-        assert result.diagnostics == (LoadDiagnostic(LOADER_PATH, "Unexpected loader error: boom"),)
+        assert result.diagnostics == (LoadDiagnostic(LOADER_PATH, "Unexpected loader error: RuntimeError: boom"),)
+
+    def testImporterExceptionKeepsItsTypeAndTraceback(self, qtbot, controller, recorder, importer, tmp_path,
+                                                      monkeypatch, caplog):
+        path = importer.add(tmp_path / "a.txt")
+
+        def import_data(files):
+            raise KeyError()  # str() of this is empty
+
+        monkeypatch.setattr(importer, "import_data", import_data)
+        with caplog.at_level(logging.WARNING, logger=loader_module.__name__):
+            (result,) = wait_finished(qtbot, recorder, controller.submit([path]))
+
+        assert result.outcome is LoadOutcome.FAILED
+        assert result.diagnostics == (LoadDiagnostic(path, "KeyError"),)
+        (logged,) = [r for r in caplog.records if r.exc_info]
+        assert logged.exc_info[0] is KeyError and path in logged.getMessage()
 
     def testRealMultiMeasurementFileWithAMissingPath(self, qtbot, controller, recorder, data_manager, tmp_path,
                                                      monkeypatch, caplog):
@@ -387,7 +403,7 @@ class DataLoadControllerTest:
         assert result.outcome is LoadOutcome.PARTIAL
         assert names(data_manager) == ["m1", "m3"]
         assert result.diagnostics == (LoadDiagnostic(path, "odd header"),
-                                      LoadDiagnostic(path, "Could not add m2: rejected"))
+                                      LoadDiagnostic(path, "Could not add m2: ValueError: rejected"))
         assert (result.added, result.loaded_files) == (2, 1)
 
 

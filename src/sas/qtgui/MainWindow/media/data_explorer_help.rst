@@ -50,7 +50,9 @@ the file. You can keep working while the message is open, and the same list is
 written to the *Log Explorer*.
 
 If you exit SasView while a file is being read or a fit is running, SasView
-waits for that file to finish, stops the fit, and then closes.
+waits for that file to finish, stops the fit, and then closes. Files not yet read
+are not loaded. While it waits, a *Closing SasView* message is shown; click
+*Quit now* to close straight away without waiting.
 
 .. ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ
 

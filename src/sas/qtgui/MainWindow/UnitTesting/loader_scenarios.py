@@ -80,6 +80,8 @@ class Scenario:
         import sas.qtgui.MainWindow.GuiManager as GuiManagerModule
         from sas.qtgui.MainWindow.UnitTesting.GuiManagerWorkspaceTest import MainWindow, build_gui_manager
 
+        self.gui_module = GuiManagerModule
+
         class ScenarioWindow(MainWindow):
             def closeEvent(self, event):
                 event.setAccepted(gui.quitApplication())
@@ -111,8 +113,6 @@ class Scenario:
         self.controller = gui._load_controller
         self.results = []
         self.controller.request_finished.connect(self.results.append)
-        self.drained = 0
-        self.controller.drained.connect(self._drained)
         self.timer = QTimer
 
     def _restart(self):
@@ -120,9 +120,6 @@ class Scenario:
 
     def _closed(self):
         self.closes += 1
-
-    def _drained(self):
-        self.drained += 1
 
     def at(self, ms: int, action):
         self.timer.singleShot(ms, action)
@@ -174,7 +171,7 @@ def quit_while_parsing(s: Scenario, finish):
         s.importer.release()
 
     def done():
-        s.observations.update(closes=s.closes, drained=s.drained, outcomes=s.outcomes, restarts=s.restarts)
+        s.observations.update(closes=s.closes, outcomes=s.outcomes, restarts=s.restarts)
         s.check(s.closes == 1 and s.gui.saveCustomConfig.call_count == 1, "close sequence didn't run once")
         s.check(not s.window.isVisible(), "main window wasn't closed")
         s.check(s.outcomes == ["SHUTDOWN", "SHUTDOWN"], "requests didn't finish once each as SHUTDOWN")
@@ -210,11 +207,11 @@ def quit_with_pending_insertions(s: Scenario, finish):
 
     def done():
         req = requests[0]
-        s.observations.update(rows=len(entries), outcomes=s.outcomes, drained=s.drained, requests=len(requests))
+        s.observations.update(rows=len(entries), outcomes=s.outcomes, requests=len(requests))
         s.check(len(entries) == s.observations["rows_at_shutdown"], "rows added after shutdown")
         s.check(req.credits._value == s.loader_module.MAX_UNAPPLIED_FILES, "credits not all released")
         s.check(s.outcomes == ["SHUTDOWN"] and len(requests) == 1, "request didn't finalise once as SHUTDOWN")
-        s.check(s.drained == 1 and s.closes == 1, "didn't drain and close once")
+        s.check(s.closes == 1, "didn't close once")
         finish()
 
 
@@ -256,20 +253,42 @@ def restart_declined(s: Scenario, finish):
 
 
 def quit_idle(s: Scenario, finish):
-    """Quitting while idle closes at once; a second quit doesn't repeat the close sequence; drained after
-    shutdown() of an idle controller arrives asynchronously."""
+    """Quitting while idle closes at once, and a second quit doesn't repeat the close sequence."""
     s.check(s.gui.quitApplication() is True, "idle quit refused")
     s.check(s.gui.quitApplication() is True, "second quit refused")
+    s.observations.update(closes=s.closes)
     s.check(s.closes == 1, "close sequence repeated")
-    s.controller.shutdown()
-    s.check(s.drained == 0, "drained emitted synchronously")
+    finish()
 
-    def done():
-        s.observations.update(closes=s.closes, drained=s.drained)
-        s.check(s.drained == 1, "drained never arrived")
+
+def quit_now_while_parsing(s: Scenario, finish):
+    """The closing dialog is modal and ignores Esc; "Quit now" runs the close sequence once and ends the
+    process without waiting for a parse that never finishes."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    exits = []
+    s.gui_module.os._exit = exits.append
+    s.controller.submit([s.file("stuck.txt", gated=True)])
+
+    def accept():
+        s.check(s.gui.quitApplication() is False, "quit didn't wait for the loader")
+        dialog = s.gui._waiting_dialog
+        s.check(dialog.windowModality() == Qt.WindowModality.ApplicationModal, "closing dialog isn't modal")
+        QTest.keyClick(dialog, Qt.Key.Key_Escape)
+        s.check(dialog.isVisible(), "Esc hid the closing dialog")
+
+    def quit_now():
+        s.check(s.closes == 0, "closed before Quit now")
+        s.gui._waiting_dialog.quit_button.click()
+        s.observations.update(closes=s.closes, exits=exits, restarts=s.restarts)
+        s.check(exits == [0], "process wasn't ended")
+        s.check(s.closes == 1 and s.gui.saveCustomConfig.call_count == 1, "close sequence didn't run once")
+        s.check(s.restarts == 0, "restarted on quit")
         finish()
 
-    s.at(200, done)
+    s.at(100, accept)
+    s.at(500, quit_now)
 
 
 def destroy_explorer_while_pending(s: Scenario, finish):
@@ -307,7 +326,8 @@ def destroy_explorer_while_pending(s: Scenario, finish):
 
 
 SCENARIOS = {f.__name__: f for f in (quit_while_parsing, quit_with_pending_insertions, restart_while_parsing,
-                                     restart_idle, restart_declined, quit_idle, destroy_explorer_while_pending)}
+                                     restart_idle, restart_declined, quit_idle, quit_now_while_parsing,
+                                     destroy_explorer_while_pending)}
 
 
 def main(name: str) -> int:

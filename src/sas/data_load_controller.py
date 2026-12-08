@@ -33,8 +33,6 @@ MAX_UNAPPLIED_FILES = 4
 INSERT_BATCH_SIZE = 20
 # How often a worker waiting for a credit checks for cancellation.
 _CREDIT_POLL_SECONDS = 0.1
-# How often the controller checks whether the worker thread has exited after shutdown().
-_DRAIN_POLL_MS = 20
 
 
 def _new_credits() -> threading.BoundedSemaphore:
@@ -84,6 +82,12 @@ class _WorkerSignals(QObject):
     worker_done = Signal(int, bool)  # request id, skipped
 
 
+def _describe(exc: BaseException) -> str:
+    """The exception's type and message. The message alone can be empty, e.g. for ``KeyError()``."""
+    message = str(exc)
+    return f"{type(exc).__name__}: {message}" if message else type(exc).__name__
+
+
 def _acquire(credits: threading.BoundedSemaphore, cancel: threading.Event) -> bool:
     """Wait for a credit, giving up if the request is cancelled."""
     while not cancel.is_set():
@@ -109,12 +113,14 @@ def run_request(req: LoadRequest, signals: _WorkerSignals) -> None:
             try:
                 measurements, errors = Importer().import_data([path])
             except Exception as exc:  # the importer must never kill the request
-                measurements, errors = [], [str(exc)]
+                logger.exception("Importing %s failed", path)
+                measurements, errors = [], [_describe(exc)]
             # A file that started parsing retains its results, even on cancel.
             signals.file_done.emit(req.id, path, measurements, [LoadDiagnostic(path, e) for e in errors])
     except Exception as exc:
+        logger.exception("Unexpected loader error")
         signals.file_done.emit(
-            req.id, LOADER_PATH, [], [LoadDiagnostic(LOADER_PATH, f"Unexpected loader error: {exc}")]
+            req.id, LOADER_PATH, [], [LoadDiagnostic(LOADER_PATH, f"Unexpected loader error: {_describe(exc)}")]
         )
     finally:
         signals.worker_done.emit(req.id, skipped)
@@ -126,7 +132,6 @@ class DataLoadController(QObject):
     request_started = Signal(int, object)  # id, paths
     request_progress = Signal(int, int, object)  # id, attempted, total (None while scanning)
     request_finished = Signal(object)  # LoadResult
-    drained = Signal()
 
     def __init__(self, data_manager: DataManager, parent: QObject | None = None):
         super().__init__(parent)
@@ -149,10 +154,6 @@ class DataLoadController(QObject):
         self._insert_timer.setSingleShot(True)
         self._insert_timer.setInterval(0)
         self._insert_timer.timeout.connect(self._insertBatch)
-
-        self._drain_timer = QTimer(self)
-        self._drain_timer.setInterval(_DRAIN_POLL_MS)
-        self._drain_timer.timeout.connect(self._checkDrained)
 
     # Public interface
 
@@ -179,11 +180,13 @@ class DataLoadController(QObject):
         return self._active is None and not self._queue
 
     def isIdle(self) -> bool:
+        """Settled, and the worker thread has exited."""
         return self.isSettled() and self._pool.activeThreadCount() == 0
 
     def shutdown(self) -> None:
         """
-        Stop accepting requests, abandon the current work and emit ``drained`` once the worker has exited.
+        Stop accepting requests and abandon the current work. The worker thread exits at its next check for
+        cancellation; :meth:`isIdle` tells when it has.
         """
         if self._shutting_down:
             return
@@ -197,8 +200,6 @@ class DataLoadController(QObject):
                 req.credits.release()
             # If the worker has already finished, nothing else will finalise the request.
             self._finaliseIfDone(req)
-        # Always polled.
-        self._drain_timer.start()
 
     # Request lifecycle
 
@@ -261,7 +262,10 @@ class DataLoadController(QObject):
             try:
                 self._data_manager.add_data(measurement)
             except Exception as exc:
-                req.diagnostics.append(LoadDiagnostic(batch.path, f"Could not add {measurement.name}: {exc}"))
+                logger.exception("Could not add %s from %s", measurement.name, batch.path)
+                req.diagnostics.append(
+                    LoadDiagnostic(batch.path, f"Could not add {measurement.name}: {_describe(exc)}")
+                )
             else:
                 batch.added += 1
                 req.added += 1
@@ -307,9 +311,3 @@ class DataLoadController(QObject):
             logger.warning("\n".join([result.summary(), *map(str, result.diagnostics)]))
         self.request_finished.emit(result)
         self._dispatchNext()
-
-    @Slot()
-    def _checkDrained(self):
-        if self.isIdle():
-            self._drain_timer.stop()
-            self.drained.emit()

@@ -1,4 +1,4 @@
-"""FitThread runs fits on its own thread pool, and every running fit can be stopped at once."""
+"""FitThread runs each fit on its own thread, and every running fit can be stopped at once."""
 
 import threading
 import time
@@ -37,7 +37,7 @@ def start_fit(fitter: FakeFitter, completefn) -> tuple[FitThread, mock.MagicMock
 
 class FitThreadTest:
 
-    def testFitRunsOnThePoolAndReportsItsResult(self, qtbot):
+    def testFitRunsOnItsOwnThreadAndReportsItsResult(self, qtbot):
         fitter, results = FakeFitter(), []
         fit, handler = start_fit(fitter, results.append)
         assert fit.isrunning() and not fits_idle()
@@ -61,7 +61,7 @@ class FitThreadTest:
         stop_all_fits()
         qtbot.waitUntil(fits_idle, timeout=WAIT_MS)
 
-        # The second fit may not have had a thread yet; either way neither fit completes
+        # Neither fit completes
         first_handler.stop.assert_called_once()
         completefn.assert_not_called()
         assert not first_fit.isrunning() and not second_fit.isrunning()
