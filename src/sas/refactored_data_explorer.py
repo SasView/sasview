@@ -141,7 +141,7 @@ class NewDataExplorer(QWidget):
         # TODO: Placeholder
         new_perspective_dialog = perspectives[to_add](self._data_manager)
         number_perspective(new_perspective_dialog, self._data_manager.items_of_type(Perspective))
-        self._data_manager.add_item(new_perspective_dialog)
+        self._data_manager.register_item(None, new_perspective_dialog)
         logging.info(to_add)
         self.add_perspective_button.setCurrentIndex(0)
 
@@ -230,7 +230,7 @@ class NewDataExplorer(QWidget):
         to_plot = self.tree_view.currentStoredItem
         if isinstance(to_plot, SasDataItem):
             plot_object = PlotItem()
-            self._data_manager.add_item(plot_object)
+            self._data_manager.register_item(None, plot_object)
             plot_object.data = self._data_manager.get_reference(plot_object, to_plot)
             self._data_manager.notify_changed(plot_object)
         else:
@@ -260,7 +260,7 @@ class NewDataExplorer(QWidget):
         clean_paths = self._get_files_from_directories(paths)
         measurements, failures = Importer().import_data(clean_paths)
         for measurement in measurements:
-            self._data_manager.add_item(SasDataItem(measurement))
+            self._data_manager.register_item(None, SasDataItem(measurement))
 
         if failures:
             message = "The following files could not be loaded:"
@@ -340,4 +340,4 @@ class NewDataExplorer(QWidget):
                 logging.error(err)
                 loaded = {}
             for datum in loaded.values():
-                self._data_manager.add_item(SasDataItem(datum))
+                self._data_manager.register_item(None, SasDataItem(datum))

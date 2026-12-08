@@ -12,12 +12,11 @@ if TYPE_CHECKING:
 class ItemNode:
     """A stored object, with the references it holds and the references to it (its dependents). Removing it also removes
     the holders that require it, and releases all remaining references from and to it."""
-    __slots__ = ("manager", "item", "sticky", "references", "dependents")
+    __slots__ = ("manager", "item", "references", "dependents")
 
     def __init__(self, manager: "NewDataManager", item: StoredItem):
         self.manager = manager
         self.item = item
-        self.sticky = False  # Whether the item stays stored even when nothing uses it.
         self.references: list[Reference] = []  # The references this node holds, in the order they were made.
         self.dependents: list[Reference] = []  # The references to this node.
 
@@ -50,7 +49,7 @@ class ItemNode:
         target = ref._target
         target.dependents.remove(ref)
         self.manager._reference_released(ref)
-        if not target.dependents and not target.sticky:
+        if not target.dependents:
             target.remove()  # Nothing uses it, so no holder stays.
 
     def would_remove(self) -> set["ItemNode"]:

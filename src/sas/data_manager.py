@@ -5,13 +5,24 @@ from typing import Literal, TypeVar, overload
 
 from blinker import Signal
 
-from sas.data_items import SasDataItem, TrendItem
 from sas.data_references import IndependentReference, ItemNode, OwnedReference, Reference
-from sas.stored_item import StoredItem
+from sas.stored_item import ItemCategory, StoredItem
 
 logger = logging.getLogger(__name__)
 
 T = TypeVar('T', bound=StoredItem)
+
+
+class _Root(StoredItem):
+    """The item of the data manager's root node, which owns the top-level items. It is never shown or sent."""
+
+    @property
+    def display_name(self) -> str:
+        return "SasView"
+
+    @property
+    def category(self) -> ItemCategory:
+        assert False, "The data manager's root has no category."
 
 
 def _send(signal: Signal, sender: object, **kwargs: object):
@@ -32,6 +43,8 @@ class NewDataManager:
     def __init__(self):
         # Keyed by id, since stored objects aren't necessarily hashable. The nodes keep the objects alive, so ids aren't reused.
         self._nodes: dict[int, ItemNode] = {}
+        # Owns the top-level items. It isn't one of the stored nodes, so it can't be referenced or removed.
+        self._root = ItemNode(self, _Root())
         self._thread_id = threading.get_ident()  # The only thread allowed to modify the data manager.
 
         self.item_added = Signal()  # (item): item was added to the top level.
@@ -53,15 +66,20 @@ class NewDataManager:
         return node
 
     def _release(self, ref: Reference):
-        """Release ref for its holder; see `Reference.release`."""
+        """Release ref for its holder; see `Reference.release`. Releasing a top-level item's reference from the root
+        removes the item, as `remove_items` does."""
         self._assert_owning_thread()
+        if ref._holder is self._root and self.is_stored(ref._target.item):
+            self.remove_items(ref._target.item)  # Releases ref along with the item's other references.
+            return
         if ref._on_released is not None:
             ref._on_released()
         ref._holder.release(ref)
 
     def _reference_released(self, ref: Reference):
         """Called by a node once it has released ref."""
-        _send(self.reference_removed, ref._holder.item, target=ref._target.item)
+        if ref._holder is not self._root:  # The root's references end with their target, announced by item_removed.
+            _send(self.reference_removed, ref._holder.item, target=ref._target.item)
 
     def _unstore(self, node: ItemNode):
         """Called by a node when its removal starts."""
@@ -73,24 +91,13 @@ class NewDataManager:
 
     # Modification
 
-    def add_item(self, item: StoredItem):
-        """Store item at the top level, which keeps it stored even when nothing uses it."""
-        self._assert_owning_thread()
-        node = self._nodes.get(id(item))
-        if node is None:
-            node = self._nodes[id(item)] = ItemNode(self, item)
-        elif node.sticky:
-            return
-        node.sticky = True
-        _send(self.item_added, item)
-
     def remove_items(self, *items: StoredItem):
         """Remove items, along with what `would_remove` lists and whatever only removed objects used. Other holders lose
         their references to them, and are sent `item_changed`."""
         self._assert_owning_thread()
         nodes = [self._node(item) for item in items]
         removed: set[ItemNode] = set().union(*(node.would_remove() for node in nodes))
-        changed = {ref._holder for node in removed for ref in node.dependents} - removed
+        changed = {ref._holder for node in removed for ref in node.dependents} - removed - {self._root}
         for node in nodes:
             node.remove()
         for holder in changed:
@@ -112,26 +119,32 @@ class NewDataManager:
         return self._reference(holder, target, Reference)
 
     @overload
-    def register_item[U: StoredItem](self, holder: StoredItem, target: U, *,
+    def register_item[U: StoredItem](self, holder: StoredItem | None, target: U, *,
                                      transfer_ownership: Literal[False] = False) -> OwnedReference[U]: ...
     @overload
     def register_item[U: StoredItem](self, holder: StoredItem, target: U, *,
                                      transfer_ownership: Literal[True]) -> IndependentReference[U]: ...
-    def register_item[U: StoredItem](self, holder: StoredItem, target: U, *,
+    def register_item[U: StoredItem](self, holder: StoredItem | None, target: U, *,
                                      transfer_ownership: bool = False) -> Reference[U]:
         """Store target, a new object made by holder, and return the reference through which holder holds it, to be
         stored as for `get_reference`. By default target is part of holder, held through an `OwnedReference`, and is
-        removed along with its last holder. With transfer_ownership, target is independent of holder: it is stored at
-        the top level as by `add_item`, so it stays when holder is removed, and holder holds it through an
-        `IndependentReference`. Use `get_reference` for objects that are already stored."""
+        removed along with its last holder. Without a holder, target is a top-level item owned by the data manager, and
+        releasing the returned reference removes it as `remove_items` does. With transfer_ownership, holder hands
+        target over to the data manager: it is a top-level item, so it stays when holder is removed, and holder holds it
+        through an `IndependentReference`. Use `get_reference` for objects that are already stored."""
         self._assert_owning_thread()
         assert not self.is_stored(target), f"{target!r} is already stored in the data manager."
-        self._node(holder)
-        if transfer_ownership:
-            self.add_item(target)
-            return self._reference(holder, target, IndependentReference)
-        self._nodes[id(target)] = ItemNode(self, target)
-        return self._reference(holder, target, OwnedReference)
+        assert holder is not None or not transfer_ownership, "Without a holder, the data manager already owns target."
+        if holder is not None:
+            self._node(holder)  # Asserts that holder is stored, before anything is changed.
+        target_node = self._nodes[id(target)] = ItemNode(self, target)
+        if holder is not None and not transfer_ownership:
+            return self._reference(holder, target, OwnedReference)
+        root_ref = self._root.link(target_node, OwnedReference)
+        _send(self.item_added, target)
+        if holder is None:
+            return root_ref
+        return self._reference(holder, target, IndependentReference)
 
     def _reference(self, holder: StoredItem, target: StoredItem, kind: type[Reference]) -> Reference:
         self._assert_owning_thread()
@@ -145,15 +158,6 @@ class NewDataManager:
         """Send `item_changed` for item."""
         self._assert_owning_thread()
         _send(self.item_changed, item)
-
-    def register_trend(self, trend: TrendItem, data: list[SasDataItem]):
-        """Store trend at the top level, borrowing the items of data that hold the trend's data. The trend may have left
-        out some of the data it was made from."""
-        used = [datum for datum in data if any(datum.sas_data is kept for kept in trend.trend.data)]
-        assert len(used) == len(trend.trend.data), "data must include the item holding each of the trend's data."
-        self.add_item(trend)
-        for datum in used:
-            trend.data.append(self.get_reference(trend, datum))
 
     # Queries. These treat objects that aren't stored as having no references.
 
@@ -179,7 +183,8 @@ class NewDataManager:
         node = self._nodes.get(id(target))
         if node is None:
             return []
-        return [ref._holder.item for ref in node.dependents if isinstance(ref._holder.item, of_type)]
+        return [ref._holder.item for ref in node.dependents
+                if ref._holder is not self._root and isinstance(ref._holder.item, of_type)]
 
     def all_dependents_of(self, target: StoredItem, of_type: type[T] = StoredItem) -> list[T]:
         """The objects of type of_type which use target, directly or through other objects, each before the ones it uses."""
@@ -192,7 +197,7 @@ class NewDataManager:
         def visit(node: ItemNode):
             for ref in node.dependents:
                 holder = ref._holder
-                if holder not in visited:
+                if holder is not self._root and holder not in visited:
                     visited.add(holder)
                     # References can't form cycles, so this ends, and puts every holder of a node before the node itself.
                     visit(holder)
@@ -203,14 +208,9 @@ class NewDataManager:
 
     @property
     def all_items(self) -> list[StoredItem]:
-        """The top-level items, in the order they were first stored."""
-        return [node.item for node in self._nodes.values() if node.sticky]
+        """The top-level items, in the order they were stored."""
+        return [ref._target.item for ref in self._root.references]
 
     def items_of_type(self, item_type: type[T]) -> list[T]:
         """The top-level items of type item_type."""
         return [item for item in self.all_items if isinstance(item, item_type)]
-
-    @property
-    def default_new_trend_name(self) -> str:
-        trend_number = len(self.items_of_type(TrendItem)) + 1
-        return f"Trend #{trend_number}"

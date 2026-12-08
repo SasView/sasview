@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from sas.data_items import SasDataItem, TrendItem
+from sas.data_items import SasDataItem, TrendItem, default_trend_name, register_trend
 from sas.data_manager import NewDataManager
 from sas.data_references import IndependentReference, OwnedReference, Reference, ReferenceField, ReferenceList
 from sas.stored_item import ItemCategory, StoredItem
@@ -65,17 +65,50 @@ def stored(manager: NewDataManager, *names: str) -> list[Item]:
     """New items, added to the top level."""
     items = [Item(name) for name in names]
     for item in items:
-        manager.add_item(item)
+        manager.register_item(None, item)
     return items
 
 
 class TopLevelTest:
-    def testAddItemShowsItOnce(self, manager, events):
+    def testRegisteringWithoutHolderStoresTopLevelItem(self, manager, events):
         item = Item()
-        manager.add_item(item)
-        manager.add_item(item)
+        ref = manager.register_item(None, item)
+        assert ref.get() is item and isinstance(ref, OwnedReference) and not ref.required
         assert manager.all_items == [item]
-        assert events.of("item_added") == [(item,)]
+        assert manager.dependents_of(item) == [] and manager.all_dependents_of(item) == []
+        assert events.events == [("item_added", item)]
+
+    def testRegisteringStoredItemWithoutHolderFails(self, manager):
+        (item,) = stored(manager, "item")
+        with pytest.raises(AssertionError):
+            manager.register_item(None, item)
+
+    def testTransferringWithoutHolderFails(self, manager):
+        with pytest.raises(AssertionError):
+            manager.register_item(None, Item(), transfer_ownership=True)
+
+    def testReleasingTopLevelReferenceRemovesItem(self, manager, events):
+        holder = Holder()
+        manager.register_item(None, holder)
+        item = Item("item")
+        ref = manager.register_item(None, item)
+        holder.data = manager.get_reference(holder, item)
+        ref.release()
+        assert not manager.is_stored(item)
+        assert not manager.is_stored(holder)  # It required the item, so the removal cascades as for remove_items.
+        assert manager.all_items == []
+        assert ("item_removed", item) in events.events
+
+    def testReleasingTopLevelReferenceKeepsOptionalHolder(self, manager, events):
+        holder = OptionalHolder()
+        manager.register_item(None, holder)
+        item = Item("item")
+        ref = manager.register_item(None, item)
+        holder.data = manager.get_reference(holder, item)
+        ref.release()
+        assert not manager.is_stored(item)
+        assert manager.is_stored(holder) and holder.data is None
+        assert events.of("item_changed") == [(holder,)]
 
     def testRemovingUnusedItem(self, manager, events):
         (item,) = stored(manager, "a")
@@ -218,7 +251,7 @@ class RemovalTest:
 
     def testOptionalFieldKeepsHolder(self, manager):
         holder = OptionalHolder()
-        manager.add_item(holder)
+        manager.register_item(None, holder)
         first, second = stored(manager, "first", "second")
         holder.data = manager.get_reference(holder, first)
         holder.items.append(manager.get_reference(holder, second))
@@ -231,7 +264,7 @@ class RemovalTest:
     def testRemovedHolderReleasesItsFields(self, manager):
         (item,) = stored(manager, "item")
         holder = Holder()
-        manager.add_item(holder)
+        manager.register_item(None, holder)
         holder.data = manager.get_reference(holder, item)
         holder.items.append(manager.register_item(holder, Item("owned")))
 
@@ -254,7 +287,7 @@ class RemovalTest:
         # holder can do without item, but not without middle, which requires item.
         item, middle = stored(manager, "item", "middle")
         holder = OptionalHolder()
-        manager.add_item(holder)
+        manager.register_item(None, holder)
         holder.data = manager.get_reference(holder, item)
         holder.owned = manager.register_item(holder, Item("owned"))
         manager.get_reference(middle, item)
@@ -268,7 +301,7 @@ class RemovalTest:
     def testRemovingSeveralAtOnce(self, manager, events):
         first, second, other = stored(manager, "first", "second", "other")
         holder = OptionalHolder()
-        manager.add_item(holder)
+        manager.register_item(None, holder)
         holder.items.extend(manager.get_reference(holder, item) for item in (first, second))
 
         assert set(manager.would_remove(first, second)) == {first, second}
@@ -306,7 +339,7 @@ class LifetimeTest:
     def testRegisterOwnedOwnsTargetWithoutShowingIt(self, manager, events):
         (holder,) = stored(manager, "holder")
         owned, item = Item("owned"), Item("item")
-        manager.add_item(item)
+        manager.register_item(None, item)
         manager.register_item(holder, owned)
         manager.get_reference(owned, item)
         assert owned not in manager.all_items
@@ -324,10 +357,12 @@ class LifetimeTest:
     def testTrendUsesItsData(self, manager):
         first, second, left_out = (SasDataItem(SimpleNamespace(name=name)) for name in ("first", "second", "left out"))
         for item in (first, second, left_out):
-            manager.add_item(item)
+            manager.register_item(None, item)
         # Stands in for a NamedTrend, which leaves out data it can't use.
-        trend = TrendItem(SimpleNamespace(name="trend", data=[first.sas_data, second.sas_data]))
-        manager.register_trend(trend, [first, second, left_out])
+        trend = register_trend(manager, SimpleNamespace(name="trend", data=[first.sas_data, second.sas_data]),
+                               [first, second, left_out]).get()
+        assert isinstance(trend, TrendItem) and trend in manager.all_items
+        assert default_trend_name(manager) == "Trend #2"
         assert manager.references_of(trend) == [first, second]
         assert trend.data.targets == [first, second]
 
@@ -369,7 +404,7 @@ class SignalTest:
         assert changed == [first]
 
     def testManagersDoNotShareReceivers(self, manager, events):
-        NewDataManager().add_item(Item())
+        NewDataManager().register_item(None, Item())
         assert events.events == []
 
 
@@ -378,7 +413,7 @@ class ThreadTest:
         holder, item = stored(manager, "holder", "item")
         ref = manager.get_reference(holder, item)
         modifications = {
-            "add_item": lambda: manager.add_item(Item()),
+            "register_item(None)": lambda: manager.register_item(None, Item()),
             "remove_items": lambda: manager.remove_items(item),
             "get_reference": lambda: manager.get_reference(item, holder),
             "register_item": lambda: manager.register_item(holder, Item()),
@@ -414,7 +449,7 @@ class Holder(Item):
 @pytest.fixture
 def holder(manager):
     holder = Holder()
-    manager.add_item(holder)
+    manager.register_item(None, holder)
     return holder
 
 
@@ -440,7 +475,7 @@ class ReferenceFieldTest:
     def testFieldsAreIndependentPerInstance(self, manager):
         first, second = Holder(), Holder()
         (item,) = stored(manager, "item")
-        manager.add_item(first)
+        manager.register_item(None, first)
         first.data = manager.get_reference(first, item)
         assert second.data is None
 
@@ -535,7 +570,7 @@ class OwnershipTest:
 
     def testFieldsOverrideRequired(self, manager):
         holder = OptionalHolder()
-        manager.add_item(holder)
+        manager.register_item(None, holder)
         first, second, third = stored(manager, "first", "second", "third")
         holder.data = manager.get_reference(holder, first)
         holder.items.append(manager.get_reference(holder, second))

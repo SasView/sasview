@@ -1717,7 +1717,7 @@ class GuiManager:
             raise AttributeError(msg)
 
         self.filesWidget.model.appendRow(new_item)
-        self._data_manager.add_item(new_datalist_item)
+        self._data_manager.register_item(None, new_datalist_item)
 
 
     def showPlotFromName(self, name):

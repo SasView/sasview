@@ -69,14 +69,14 @@ def manager():
 def load(manager: NewDataManager, *names: str) -> list[Sample]:
     samples = [Sample(name) for name in names]
     for sample in samples:
-        manager.add_item(sample)
+        manager.register_item(None, sample)
     return samples
 
 
 def open_perspective(manager: NewDataManager, **kwargs) -> SamplePerspective:
     perspective = SamplePerspective(manager, **kwargs)
     number_perspective(perspective, manager.items_of_type(Perspective))
-    manager.add_item(perspective)
+    manager.register_item(None, perspective)
     return perspective
 
 
@@ -190,7 +190,7 @@ class PerspectiveTest:
         perspective = open_perspective(manager)
         plot = add_plot(manager, perspective, sample)
         modifier = Sample("modifier")
-        manager.add_item(modifier)
+        manager.register_item(None, modifier)
         plot.modifiers.append(manager.get_reference(plot, modifier))
 
         manager.remove_items(modifier)
@@ -292,7 +292,7 @@ class ExplorerTreeTest:
         manager.register_item(holder, owned)
         # Including when the holder's item is made after the references.
         outer = Sample("outer")
-        manager.add_item(outer)
+        manager.register_item(None, outer)
         manager.get_reference(outer, holder)
 
         for holder_item in items_showing(explorer, holder):
@@ -316,7 +316,7 @@ class ExplorerTreeTest:
     def testNameFollowsReferencesOnceFilledIn(self, explorer, manager):
         (sample,) = load(manager, "sample")
         plot = PlotItem()
-        manager.add_item(plot)
+        manager.register_item(None, plot)
         plot.data = manager.get_reference(plot, sample)
         manager.notify_changed(plot)
         (item,) = items_showing(explorer, plot)
@@ -366,7 +366,7 @@ class ExplorerRemoveTest:
         perspective = open_perspective(manager)
         perspective.acceptData(sample)
         plot = PlotItem()
-        manager.add_item(plot)
+        manager.register_item(None, plot)
         plot.data = manager.get_reference(plot, sample)
 
         select(explorer, sample)
