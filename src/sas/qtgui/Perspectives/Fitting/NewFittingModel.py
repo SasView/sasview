@@ -30,6 +30,7 @@ class NewFittingModel:
             self._kernel_model = build_model(self._model_info)
             # TODO: For debugging purposes. Remove before merging.
             self._params = list(create_parameters(self._model_info)[0].values())
+            self._params[0].fixed = False
             print(self._params)
         else:
             self._params = []
