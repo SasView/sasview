@@ -1,3 +1,4 @@
+from sas.qtgui.Perspectives.Fitting.NewFittingWidget import NewFittingWidget
 from typing import override
 
 from bumps import options
@@ -7,7 +8,6 @@ from PySide6.QtWidgets import QVBoxLayout, QWidget
 from sas.data_items import SasDataItem
 from sas.data_manager import NewDataManager
 from sas.qtgui.Perspectives.Fitting.FittingOptions import FittingOptions
-from sas.qtgui.Perspectives.Fitting.FittingWidget import FittingWidget
 from sas.qtgui.Perspectives.Fitting.GPUOptions import GPUOptions
 from sas.qtgui.Perspectives.UndoRedo import UndoStack
 from sas.qtgui.Utilities.Reports.reportdata import ReportData
@@ -21,7 +21,7 @@ class FittingWindow(Perspective):
     """
     fittingStartedSignal = QtCore.Signal()
     fittingStoppedSignal = QtCore.Signal()
-    _fitWidget: FittingWidget
+    _fitWidget: NewFittingWidget
     _parent: QWidget | None
 
     def __init__(self, data_manager: NewDataManager,  parent: QWidget | None = None):
@@ -31,7 +31,7 @@ class FittingWindow(Perspective):
         # Initialize fitting widget.
         self._parent = parent
         self.layout = QVBoxLayout(self)
-        self._fitWidget = FittingWidget(self._parent)
+        self._fitWidget = NewFittingWidget(self._parent)
         self.layout.addWidget(self._fitWidget)
 
         # Deal with signals
