@@ -62,6 +62,8 @@ class NewFittingModel:
     def do_fit(self) -> SasMeasurement:
         calculator = self._kernel_model.make_kernel(self._data.abscissae.axes[0].value)
         # TODO: We need to handle what to do for theory curves.
+        if self._data is None:
+            raise NotImplementedError("Theory is not supported yet.")
         fitness = NewSasFitness(self._data, calculator, self._params)
         problem = FitProblem(fitness)
         # TODO: Get fitter from config (or through constructor)
