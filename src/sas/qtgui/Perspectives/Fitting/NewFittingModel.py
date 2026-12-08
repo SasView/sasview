@@ -1,3 +1,5 @@
+from sasmodels.core import build_model
+from sasmodels.modelinfo import ModelInfo
 from sasdata.quantities.units import symbol_lookup
 from sas.qtgui.Perspectives.Fitting.NewSasFitness import NewSasFitness
 from sasmodels.direct_model import call_kernel
@@ -16,12 +18,15 @@ angstroms = symbol_lookup["Ang"]
 
 class NewFittingModel:
     _data: SasMeasurement | None
-    _raw_model: KernelModel | None
+    _model_info: ModelInfo | None
+    _kernel_model: KernelModel | None
     _params: list[Parameter]
 
-    def __init__(self, data: SasMeasurement | None, model_to_use: KernelModel | None):
+    def __init__(self, data: SasMeasurement | None, model_to_use: ModelInfo | None):
         self._data = data
-        self._raw_model = model_to_use
+        self._model_info = model_to_use
+        if self._model_info:
+            self._kernel_model = build_model(self._model_info.name)
         # TODO: Init with default parameters for `_raw_model`. Need to fetch
         # this from somewhere.
         self._params = []
@@ -38,8 +43,8 @@ class NewFittingModel:
         return self._data
 
     @property
-    def model(self) -> KernelModel | None:
-        return self._raw_model
+    def model(self) -> ModelInfo | None:
+        return self._model_info
 
     def set_parameter(self, param_name: str, new_value: Quantity):
         for p in self._params:
@@ -50,7 +55,7 @@ class NewFittingModel:
         raise ValueError(f"{param_name} doesn't exist in this model.")
 
     def do_fit(self) -> SasMeasurement:
-        calculator = self._raw_model.make_kernel(self._data.abscissae.axes[0].value)
+        calculator = self._kernel_model.make_kernel(self._data.abscissae.axes[0].value)
         fitness = NewSasFitness(self._data, calculator, self._params)
         problem = FitProblem(fitness)
         # TODO: Get fitter from config (or through constructor)
