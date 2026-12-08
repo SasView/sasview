@@ -10,7 +10,7 @@ import pytest
 
 from sas.data_items import SasDataItem, TrendItem
 from sas.data_manager import NewDataManager
-from sas.data_references import OwnedReference, Reference, ReferenceField, ReferenceList
+from sas.data_references import IndependentReference, OwnedReference, Reference, ReferenceField, ReferenceList
 from sas.stored_item import ItemCategory, StoredItem
 
 
@@ -566,39 +566,38 @@ class TransferOwnershipTest:
         (holder,) = stored(manager, "holder")
         output = Item("output")
         ref = manager.register_item(holder, output, transfer_ownership=True)
-        assert ref.get() is output and not isinstance(ref, OwnedReference)
+        assert ref.get() is output and isinstance(ref, IndependentReference) and not ref.required
         assert not manager.owns(holder, output)
         assert manager.all_items == [holder, output]
         assert manager.references_of(holder) == [output]
         assert events.of("item_added")[-1] == (output,)
         assert events.of("reference_added") == [(holder, output)]
 
-    def testTransferredTargetOutlivesHolder(self, manager):
-        holder = OptionalHolder()
-        manager.add_item(holder)
+    def testTransferredTargetOutlivesHolder(self, manager, holder):
         output = Item("output")
         holder.data = manager.register_item(holder, output, transfer_ownership=True)
         manager.remove_items(holder)
         assert manager.is_stored(output)
         assert manager.dependents_of(output) == []
 
-    def testReplacingTransferredTargetKeepsOldOne(self, manager):
-        holder = OptionalHolder()
-        manager.add_item(holder)
+    def testReplacingTransferredTargetKeepsOldOne(self, manager, holder):
         first, second = Item("first"), Item("second")
         holder.data = manager.register_item(holder, first, transfer_ownership=True)
         holder.data = manager.register_item(holder, second, transfer_ownership=True)
         assert manager.is_stored(first)
         assert manager.references_of(holder) == [second]
 
-    def testRemovingTransferredTargetKeepsOptionalHolder(self, manager):
-        holder = OptionalHolder()
-        manager.add_item(holder)
+    def testRemovingTransferredTargetKeepsHolder(self, manager, holder):
         output = Item("output")
         holder.data = manager.register_item(holder, output, transfer_ownership=True)
         manager.remove_items(output)
         assert manager.is_stored(holder)
         assert holder.data is None
+
+    def testTransferredTargetCantBeRequired(self, manager, holder):
+        refs = ReferenceList(required=True)
+        with pytest.raises(AssertionError):
+            refs.append(manager.register_item(holder, Item("output"), transfer_ownership=True))
 
     def testTransferringStoredItemFails(self, manager):
         holder, item = stored(manager, "holder", "item")

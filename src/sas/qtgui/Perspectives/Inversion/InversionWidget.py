@@ -11,7 +11,7 @@ from sasdata.data import SasMeasurement
 
 from sas.data_items import FitItem, FitModelParameters, PlotItem, SasDataItem
 from sas.data_manager import NewDataManager
-from sas.data_references import Reference, ReferenceField
+from sas.data_references import IndependentReference, ReferenceField
 from sas.qtgui.Perspectives.Inversion.DMaxExplorerWidget import DmaxWindow
 from sas.qtgui.Perspectives.Inversion.InversionLogic import InversionLogic
 from sas.qtgui.Perspectives.Inversion.Thread import CalcBatchPr, CalcPr, EstimateNT
@@ -107,7 +107,7 @@ class InversionWidget(Perspective, Ui_PrInversion):
     fitDataReady = Signal(object, object)
 
     # The fitted curve of the latest calculation. It is independent data, which stays when the perspective is removed.
-    _output: Reference[SasDataItem] | None = ReferenceField(required=False)
+    _output: IndependentReference[SasDataItem] | None = ReferenceField()
 
     def __init__(self, data_manager: NewDataManager, parent: QWidget | None = None):
         super().__init__(data_manager, parent)

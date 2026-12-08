@@ -6,7 +6,7 @@ from typing import Literal, TypeVar, overload
 from blinker import Signal
 
 from sas.data_items import SasDataItem, TrendItem
-from sas.data_references import ItemNode, OwnedReference, Reference
+from sas.data_references import IndependentReference, ItemNode, OwnedReference, Reference
 from sas.stored_item import StoredItem
 
 logger = logging.getLogger(__name__)
@@ -116,20 +116,20 @@ class NewDataManager:
                                      transfer_ownership: Literal[False] = False) -> OwnedReference[U]: ...
     @overload
     def register_item[U: StoredItem](self, holder: StoredItem, target: U, *,
-                                     transfer_ownership: Literal[True]) -> Reference[U]: ...
+                                     transfer_ownership: Literal[True]) -> IndependentReference[U]: ...
     def register_item[U: StoredItem](self, holder: StoredItem, target: U, *,
                                      transfer_ownership: bool = False) -> Reference[U]:
         """Store target, a new object made by holder, and return the reference through which holder holds it, to be
         stored as for `get_reference`. By default target is part of holder, held through an `OwnedReference`, and is
         removed along with its last holder. With transfer_ownership, target is independent of holder: it is stored at
-        the top level as by `add_item`, so it stays when holder is removed, and holder borrows it. Use `get_reference`
-        for objects that are already stored."""
+        the top level as by `add_item`, so it stays when holder is removed, and holder holds it through an
+        `IndependentReference`. Use `get_reference` for objects that are already stored."""
         self._assert_owning_thread()
         assert not self.is_stored(target), f"{target!r} is already stored in the data manager."
         self._node(holder)
         if transfer_ownership:
             self.add_item(target)
-            return self._reference(holder, target, Reference)
+            return self._reference(holder, target, IndependentReference)
         self._nodes[id(target)] = ItemNode(self, target)
         return self._reference(holder, target, OwnedReference)
 

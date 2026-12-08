@@ -83,7 +83,7 @@ class Reference[T]:
     """A reference through which a holder borrows another stored object (the target), keeping it alive until released."""
     __slots__ = ("_holder", "_target", "_required", "_on_released")
 
-    _required_by_default = True  # Whether the holder needs the target, unless the field holding the reference says otherwise.
+    _never_required = False  # Whether the holder can do without the target whatever the field holding it says.
 
     def __init__(self, holder: ItemNode, target: ItemNode):
         self._holder = holder
@@ -95,7 +95,7 @@ class Reference[T]:
     def required(self) -> bool:
         """Whether deleting the reference should propagate to the holder."""
         if self._required is None:
-            return self._required_by_default
+            return not self._never_required
         return self._required
 
     def get(self) -> T:
@@ -108,10 +108,20 @@ class Reference[T]:
 
 
 class OwnedReference[T](Reference[T]):
-    """A reference to a target that is part of its holder. Obtained from `NewDataManager.register_item`."""
+    """A reference to a target that is part of its holder. Obtained from `NewDataManager.register_item`. Removing a part
+    doesn't remove its owner, so the holder never requires it."""
     __slots__ = ()
 
-    _required_by_default = False
+    _never_required = True
+
+
+class IndependentReference[T](Reference[T]):
+    """A reference to a target its holder made and handed over to the data manager, which stores it independently of
+    the holder. Obtained from `NewDataManager.register_item` with transfer_ownership. The target exists independently of
+    the holder, so the holder never requires it."""
+    __slots__ = ()
+
+    _never_required = True
 
 
 def _store(ref: Reference, required: bool | None, on_released: Callable[[], None]):
@@ -119,8 +129,8 @@ def _store(ref: Reference, required: bool | None, on_released: Callable[[], None
     field's handler for ref being released."""
     assert ref._on_released is None, "A reference can be in only one field."
     if required is not None:
-        assert not (required and isinstance(ref, OwnedReference)), \
-            "An owned reference can't be required: removing a part doesn't remove its owner."
+        assert not (required and ref._never_required), \
+            f"A holder can't require the target of a {type(ref).__name__}."
         ref._required = required
     ref._on_released = on_released
 
