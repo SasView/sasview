@@ -83,7 +83,7 @@ def open_perspective(manager: NewDataManager, **kwargs) -> SamplePerspective:
 def add_plot(manager: NewDataManager, perspective: Perspective, sample: Sample) -> PlotItem:
     plot = PlotItem()
     perspective.addPlot(plot)
-    plot.data = manager.get_reference(plot, sample)
+    plot.data = manager.add_reference(plot, sample)
     return plot
 
 
@@ -95,7 +95,7 @@ def add_fit_plot(manager: NewDataManager, perspective: Perspective,
     plot.fit = manager.register_item(plot, fit)
     curve = Sample("curve")
     fit.curve = manager.register_item(fit, curve)
-    fit.data = manager.get_reference(fit, sample)
+    fit.data = manager.add_reference(fit, sample)
     manager.notify_changed(fit)
     return plot, fit, curve
 
@@ -268,8 +268,8 @@ class ExplorerTreeTest:
 
     def testReferencesShownUnderEveryOccurrenceOfHolder(self, explorer, manager):
         outer, holder, sample = load(manager, "outer", "holder", "sample")
-        manager.get_reference(outer, holder)
-        ref = manager.get_reference(holder, sample)
+        manager.add_reference(outer, holder)
+        ref = manager.add_reference(holder, sample)
         holder_items = items_showing(explorer, holder)
         assert len(holder_items) == 2
         assert all(children_of(item) == [sample] for item in holder_items)
@@ -281,19 +281,19 @@ class ExplorerTreeTest:
         outer, sample = load(manager, "outer", "sample")
         owned = Sample("owned")
         manager.register_item(sample, owned)
-        manager.get_reference(outer, sample)
+        manager.add_reference(outer, sample)
         (nested,) = [item for item in items_showing(explorer, sample) if item.parent() is not None]
         assert children_of(nested) == [owned]
 
     def testOnlyBorrowedChildrenAreMarked(self, explorer, manager):
         holder, sample = load(manager, "holder", "sample")
-        manager.get_reference(holder, sample)
+        manager.add_reference(holder, sample)
         owned = Sample("owned")
         manager.register_item(holder, owned)
         # Including when the holder's item is made after the references.
         outer = Sample("outer")
         manager.register_item(None, outer)
-        manager.get_reference(outer, holder)
+        manager.add_reference(outer, holder)
 
         for holder_item in items_showing(explorer, holder):
             borrowed, part = holder_item.child(0), holder_item.child(1)
@@ -317,7 +317,7 @@ class ExplorerTreeTest:
         maker, user = load(manager, "maker", "user")
         output = Sample("output")
         manager.register_item(maker, output, transfer_ownership=True)
-        manager.get_reference(user, output)
+        manager.add_reference(user, output)
 
         (top_level,) = [item for item in items_showing(explorer, output) if item.parent() is None]
         assert top_level.isHidden()
@@ -344,7 +344,7 @@ class ExplorerTreeTest:
         (sample,) = load(manager, "sample")
         plot = PlotItem()
         manager.register_item(None, plot)
-        plot.data = manager.get_reference(plot, sample)
+        plot.data = manager.add_reference(plot, sample)
         manager.notify_changed(plot)
         (item,) = items_showing(explorer, plot)
         assert item.text(0) == "Plot of sample"
@@ -394,7 +394,7 @@ class ExplorerRemoveTest:
         perspective.acceptData(sample)
         plot = PlotItem()
         manager.register_item(None, plot)
-        plot.data = manager.get_reference(plot, sample)
+        plot.data = manager.add_reference(plot, sample)
 
         select(explorer, sample)
         explorer.onRemove()

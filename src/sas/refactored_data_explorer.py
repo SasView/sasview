@@ -231,7 +231,7 @@ class NewDataExplorer(QWidget):
         if isinstance(to_plot, SasDataItem):
             plot_object = PlotItem()
             self._data_manager.register_item(None, plot_object)
-            plot_object.data = self._data_manager.get_reference(plot_object, to_plot)
+            plot_object.data = self._data_manager.add_reference(plot_object, to_plot)
             self._data_manager.notify_changed(plot_object)
         else:
             QMessageBox.critical(

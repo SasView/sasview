@@ -224,7 +224,7 @@ class DataExplorerTree(QTreeWidget):
                 if creation_result == QDialog.DialogCode.Accepted:
                     trend = TrendItem(trend_creation_dialog.proposed_trend)
                     self._data_manager.register_item(None, trend)
-                    trend.data.extend(self._data_manager.get_reference(trend, datum) for datum in trend_data)
+                    trend.data.extend(self._data_manager.add_reference(trend, datum) for datum in trend_data)
             case "plot":
                 self._data_explorer.onPlot()
             case "create_modifier":

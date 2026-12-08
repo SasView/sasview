@@ -155,7 +155,7 @@ class Perspective(QDialog, StoredItem, metaclass=_PerspectiveMeta):
         data = _unique(data)
         self.checkCanAccept(data)
         for datum in data:
-            self._data_references.append(self._data_manager.get_reference(self, datum))
+            self._data_references.append(self._data_manager.add_reference(self, datum))
         for datum in data:
             handler = self.handler_for(datum)
             assert handler is not None, "checkCanAccept only lets accepted data through"

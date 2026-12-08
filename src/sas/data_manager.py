@@ -111,7 +111,7 @@ class NewDataManager:
         found: set[ItemNode] = set().union(*(node.would_remove() for node in nodes))
         return [node.item for node in found if node in nodes or node.owner not in found]
 
-    def get_reference[U: StoredItem](self, holder: StoredItem, target: U) -> Reference[U]:
+    def add_reference[U: StoredItem](self, holder: StoredItem, target: U) -> Reference[U]:
         """A new reference through which holder borrows target, both already stored. Store it in a `ReferenceField` or
         `ReferenceList` of holder, which stops holding it when it is released, including when holder or target is
         removed. Call `notify_changed(holder)` once holder has stored it."""
@@ -126,11 +126,11 @@ class NewDataManager:
     def register_item[U: StoredItem](self, holder: StoredItem | None, target: U, *,
                                      transfer_ownership: bool = False) -> Reference[U]:
         """Store target, a new object made by holder, and return the reference through which holder holds it, to be
-        stored as for `get_reference`. By default target is part of holder, held through an `OwnedReference`, and is
+        stored as for `add_reference`. By default target is part of holder, held through an `OwnedReference`, and is
         removed when holder releases that reference or is removed. Without a holder, target is a top-level item owned by the data manager, and
         releasing the returned reference removes it as `remove_items` does. With transfer_ownership, holder hands
         target over to the data manager: it is a top-level item, so it stays when holder is removed, and holder holds it
-        through an `IndependentReference`. Use `get_reference` for objects that are already stored."""
+        through an `IndependentReference`. Use `add_reference` for objects that are already stored."""
         self._assert_owning_thread()
         assert not self.is_stored(target), f"{target!r} is already stored in the data manager."
         assert holder is not None or not transfer_ownership, "Without a holder, the data manager already owns target."

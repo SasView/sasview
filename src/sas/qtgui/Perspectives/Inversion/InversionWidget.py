@@ -360,11 +360,11 @@ class InversionWidget(Perspective, Ui_PrInversion):
         self._output = self._data_manager.register_item(self, SasDataItem(fit_data), transfer_ownership=True)
         plot = PlotItem()
         self.addPlot(plot)
-        plot.data = self._data_manager.get_reference(plot, measurement)
+        plot.data = self._data_manager.add_reference(plot, measurement)
         fit_item = FitItem(fit_parameters)
         plot.fit = self._data_manager.register_item(plot, fit_item)
-        fit_item.curve = self._data_manager.get_reference(fit_item, self._output.get())
-        fit_item.data = self._data_manager.get_reference(fit_item, measurement)
+        fit_item.curve = self._data_manager.add_reference(fit_item, self._output.get())
+        fit_item.data = self._data_manager.add_reference(fit_item, measurement)
         for holder in (fit_item, plot, self):
             self._data_manager.notify_changed(holder)
 
