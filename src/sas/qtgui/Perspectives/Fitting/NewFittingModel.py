@@ -1,5 +1,6 @@
 from sasmodels.core import build_model
 from sasmodels.modelinfo import ModelInfo
+from sasmodels.bumps_model import create_parameters
 from sasdata.quantities.units import symbol_lookup
 from sas.qtgui.Perspectives.Fitting.NewSasFitness import NewSasFitness
 from sasmodels.direct_model import call_kernel
@@ -28,7 +29,7 @@ class NewFittingModel:
         if self._model_info:
             self._kernel_model = build_model(self._model_info)
             # TODO: For debugging purposes. Remove before merging.
-            self._params = self._model_info.parameters.user_parameters(self._model_info.parameters.defaults)
+            self._params = create_parameters(self._model_info)
             print(self._params)
         else:
             self._params = []
