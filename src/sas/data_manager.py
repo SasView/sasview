@@ -42,7 +42,7 @@ class NewDataManager:
 
     def __init__(self):
         self._nodes: dict[int, ItemNode] = {} # Keyed by id, since stored objects aren't necessarily hashable.
-        self._root = ItemNode(self, _Root()) # Owns the top-level items and cannot be removed. 
+        self._root = ItemNode(self, _Root()) # Owns the top-level items and cannot be removed.
         self._thread_id = threading.get_ident()  # The only thread allowed to modify the data manager.
 
         self.item_added = Signal()  # (item): item was added to the top level.
@@ -135,7 +135,7 @@ class NewDataManager:
         # owner keeps target as part of itself
         if owner is not None and not transfer_ownership:
             return self._reference(owner, target, OwnedReference)
-        
+
         root_ref = self._root.hold(target_node, OwnedReference)
         _send(self.item_added, target)
 
