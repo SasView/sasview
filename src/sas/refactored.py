@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING, cast
 
 from PySide6.QtWidgets import QDialog, QWidget
 
-from sasdata.data import SasData
 from sasdata.dataset_types import DatasetType
 
 from sas.data_items import PlotItem, SasDataItem
@@ -52,8 +51,6 @@ class _PerspectiveMeta(ABCMeta, type(QDialog)):
     `StoredItem`."""
 
 
-# NOTE: The main difference in this class is that it takes in SasData objects
-# rather than QT Oobjects.
 class Perspective(QDialog, StoredItem, metaclass=_PerspectiveMeta):
     def __init__(self, data_manager: "DataManager", parent : QWidget | None) -> None:
         super().__init__(parent)
@@ -110,29 +107,8 @@ class Perspective(QDialog, StoredItem, metaclass=_PerspectiveMeta):
     def category(self) -> ItemCategory:
         return ItemCategory.PERSPECTIVE
 
-    @abstractmethod
-    def setData(self, data_item: list[SasData], is_batch: bool=False):
-        pass
-
-    # TODO: For this to work, there needs to be some way of identifying the
-    # data. This could be done by the name but this may not be ideal.
-    # Alternatively, SasData objects could be made hashable, and since SasData
-    # objects should be immutable, this should suffice.
-    @abstractmethod
-    def removeData(self, data: SasData | list[SasData]):
-        raise NotImplementedError(f"Remove data not implemented in {self.name}")
-
-    @property
-    def allowBatch(self) -> bool:
-        return False
-
-    @property
-    def allowSwap(self) -> bool:
-        return False
-
     def onDone(self):
-        if self._data_manager.is_stored(self):
-            self._data_manager.remove_items(self)
+        self._data_manager.remove_items(self)
         logging.info(f'Perspective {self.title} done.')
 
     def _rejectionReason(self, data: list[StoredItem]) -> str | None:
@@ -205,8 +181,9 @@ class Perspective(QDialog, StoredItem, metaclass=_PerspectiveMeta):
         return self._data_references.targets
 
     def _singleAssociatedItemOfType(self, expected_type: type[StoredItem]) -> StoredItem | None:
-        if [data_format for data_format, _ in self.accepted_data] != [expected_type] or self.supports_multiple_data:
-            raise ValueError(f"This property can only be used if the perspective only accepts one {expected_type.__name__} object.")
+        formats = [data_format for data_format, _ in self.accepted_data]
+        assert formats == [expected_type] and not self.supports_multiple_data, \
+            f"This property can only be used if the perspective only accepts one {expected_type.__name__} object."
         if len(self.associatedData) == 0:
             return None
         return self.associatedData[0]

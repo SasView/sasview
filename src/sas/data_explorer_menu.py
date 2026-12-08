@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QMenu, QWidget
 
 from sas.data_manager import NewDataManager
 from sas.refactored import Perspective
+from sas.stored_item import StoredItem
 
 
 # TODO: Could we perhaps enforce that, if the action is send_to, the action_data
@@ -17,19 +18,22 @@ class DataExplorerMenuAction:
 
 
 class DataExplorerMenu(QMenu):
-    def __init__(self, parent: QWidget, data_manager: NewDataManager, send_to: bool, view_data: bool, make_trend: bool, plot: bool, create_modifier: bool):
+    def __init__(self, parent: QWidget, data_manager: NewDataManager, selection: list[StoredItem], view_data: bool,
+                 make_trend: bool, plot: bool, create_modifier: bool):
         super().__init__(parent)
 
         remove_action = QAction("Remove", parent)
         remove_action.setData(DataExplorerMenuAction("remove"))
         self.addAction(remove_action)
 
-        if send_to:
+        if selection:
             send_to_menu = self.addMenu("Send To")
 
             for perspective in data_manager.items_of_type(Perspective):
                 new_action = QAction(perspective.display_name, parent)
                 new_action.setData(DataExplorerMenuAction("send_to", perspective))
+                # Enabled as the Send button would be with this perspective as its target.
+                new_action.setEnabled(perspective.canAccept(selection))
                 send_to_menu.addAction(new_action)
 
         if view_data:

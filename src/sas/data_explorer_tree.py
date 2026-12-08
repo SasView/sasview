@@ -175,12 +175,12 @@ class DataExplorerTree(QTreeWidget):
             item.setText(0, cast(StoredItem, item.data(0, Qt.ItemDataRole.UserRole)).display_name)
 
     def showContextMenu(self):
-        send_to = all([isinstance(datum, SasDataItem | TrendItem) for datum in self.currentStoredItems])
         view_data = len(self.currentStoredItems) == 1 and isinstance(self.currentStoredItems[0], SasDataItem)
         make_trend = len(self.currentStoredItems) > 1 and all([isinstance(datum, SasDataItem) for datum in self.currentStoredItems])
         plot = len(self.currentStoredItems) == 1 and isinstance(self.currentStoredItem, SasDataItem)
         create_modifier = len(self.currentStoredItems) == 1 and isinstance(self.currentStoredItem, PlotItem)
-        menu = DataExplorerMenu(self, self._data_manager, send_to, view_data, make_trend, plot, create_modifier)
+        menu = DataExplorerMenu(self, self._data_manager, self.currentStoredItems, view_data, make_trend, plot,
+                                create_modifier)
         action = menu.exec(QCursor.pos())
         # Result will be None if the user exited the menu without selecting anything.
         if action is None:
@@ -188,7 +188,6 @@ class DataExplorerTree(QTreeWidget):
         result: DataExplorerMenuAction = action.data()
         match result.action:
             case "remove":
-                # TODO: Work for all data.
                 self.current_datum_removed.emit()
             case "view_data":
                 self.view_data_activated.emit()

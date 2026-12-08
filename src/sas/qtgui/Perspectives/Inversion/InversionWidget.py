@@ -103,7 +103,6 @@ class InversionWidget(Perspective, Ui_PrInversion):
     batchCalculationOutput = Signal(object)
     estimationComplete = Signal()
     changeBackgroundMode = Signal()
-    showPlotsEvent = Signal()
     fitDataReady = Signal(object, object)
 
     # The fitted curve of the latest calculation. It is independent data, which stays when the perspective is removed.
@@ -184,7 +183,6 @@ class InversionWidget(Perspective, Ui_PrInversion):
         self.manualBgd.pressed.connect(self.handleBackgroundModeChange)
         self.helpButton.clicked.connect(self.onHelp)
         self.showResultsButton.clicked.connect(self.handleShowResults)
-        self.showPlotsEvent.connect(self.showPlots)
         self.fitDataReady.connect(self.makePlots)
 
         for input_box in self.input_boxes:
@@ -367,11 +365,8 @@ class InversionWidget(Perspective, Ui_PrInversion):
         plot.fit = self._data_manager.register_item(plot, fit_item)
         fit_item.curve = self._data_manager.get_reference(fit_item, self._output.get())
         fit_item.data = self._data_manager.get_reference(fit_item, measurement)
-        self.showPlotsEvent.emit()
-
-    def showPlots(self):
-        for plot in self.associatedPlots:
-            self._data_manager.notify_changed(plot)
+        for holder in (fit_item, plot, self):
+            self._data_manager.notify_changed(holder)
 
     def updateMinQ(self, new_q_min: float):
         calculator = self.currentResult.calculator

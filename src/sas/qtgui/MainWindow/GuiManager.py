@@ -166,7 +166,6 @@ class GuiManager:
         """Show plot in a new window, replacing the window previously showing it."""
         if not plot.data:
             return
-        # TODO: Check the old window, and remove it if necessary.
         new_plot_window = PlotWindow(plot)
         old_plot_window = self._plot_windows.get(plot)
         if old_plot_window is not None:
