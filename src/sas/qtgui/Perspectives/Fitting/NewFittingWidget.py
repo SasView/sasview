@@ -1,3 +1,4 @@
+from bumps.cli import load_model
 from typing import cast
 from sas.qtgui.MainWindow.CategoryManager import Categories
 from sas.qtgui.Perspectives.Fitting.NewFittingModel import NewFittingModel
@@ -39,6 +40,13 @@ class NewFittingWidget(QWidget, Ui_FittingWidgetUI):
         for model_name, model_enabled in category_models:
             if model_enabled:
                 self.cbModel.addItem(cast(str, model_name))
+
+    @property
+    def current_model_name(self) -> str:
+        return self.cbModel.currentText()
+
+    def onModelChange(self):
+        self._fitting_model = NewFittingModel(self._data, load_model(self.current_model_name))
 
     def setEnablementForDataLoaded(self):
         if not self._data:
