@@ -24,6 +24,7 @@ class NewFittingWidget(QWidget, Ui_FittingWidgetUI):
         self.initCategoryOptions()
 
         self.cbCategory.currentTextChanged.connect(self.onChangeCategory)
+        self.cbModel.currentTextChanged.connect(self.onModelChange)
 
     def initCategoryOptions(self):
         for category_name in self._categories.master_category_dict.keys():
