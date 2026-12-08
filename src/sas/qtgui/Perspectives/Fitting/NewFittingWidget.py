@@ -1,3 +1,4 @@
+from sas.qtgui.MainWindow.CategoryManager import Categories
 from sas.qtgui.Perspectives.Fitting.NewFittingModel import NewFittingModel
 from sasmodels.sasview_model import SasviewModel
 from sasdata.dataset_types import two_dim
@@ -8,12 +9,14 @@ from PySide6.QtWidgets import QWidget
 
 class NewFittingWidget(QWidget, Ui_FittingWidgetUI):
     _data: SasMeasurement | None
-    _fitting_model: NewFittingModel 
+    _fitting_model: NewFittingModel
+    _categories: Categories
 
     def __init__(self, parent: QWidget | None = None, data: SasMeasurement | None = None):
         super().__init__(parent)
         self._data = data
         self._fitting_model = NewFittingModel(data, None)
+        self._categories = Categories()
         self.setupUi(self)
         self.setEnablementForDataLoaded()
 
