@@ -25,6 +25,7 @@ class NewFittingWidget(QWidget, Ui_FittingWidgetUI):
 
         self.cbCategory.currentTextChanged.connect(self.onChangeCategory)
         self.cbModel.currentTextChanged.connect(self.onModelChange)
+        self.cmdFit.clicked.connect(self.onFit)
 
     def initCategoryOptions(self):
         for category_name in self._categories.master_category_dict.keys():
@@ -69,3 +70,8 @@ class NewFittingWidget(QWidget, Ui_FittingWidgetUI):
     @property
     def is2D(self) -> bool:
         return self._data.dataset_type == two_dim if self._data else self.chk2DView.isChecked()
+
+    def onFit(self):
+        fit_data = self._fitting_model.do_fit()
+        # TODO: Add this to the data explorer
+        print(fit_data)
