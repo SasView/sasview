@@ -530,16 +530,34 @@ class GuiManagerLoadProgressTest:
         # Scanning: busy mode without a percentage
         assert progress.isVisible() and (progress.minimum(), progress.maximum()) == (0, 0)
         assert not progress.isTextVisible()
-        assert gui.statusLabel.text() == "Scanning 2 item(s)…"
+        assert gui.statusLabel.text() == "Scanning 2 items…"
 
         wait_parsing(qtbot, importer, a)
         qtbot.waitUntil(lambda: progress.maximum() == 100, timeout=WAIT_MS)
         assert progress.value() == 0 and progress.isTextVisible()
+        assert gui.statusLabel.text() == "Loading 2 file(s): 0 read"
         importer.release()
         (result,) = wait_finished(qtbot, recorder, req_id)
 
         assert at_finish == [(False, 0, 100)]
         assert gui.statusLabel.text() == result.summary() == "Loaded 1 of 2 file(s) – 1 problem(s)"
+
+    def testFolderStatusShowsTheFilesFoundInIt(self, qtbot, gui, importer, tmp_path):
+        controller = gui._load_controller
+        recorder = Recorder(controller)
+        folder = tmp_path / "run"
+        folder.mkdir()
+        held = importer.add(folder / "a.txt", gated=True)
+        for name in ("b.txt", "c.txt"):
+            importer.add(folder / name)
+
+        req_id = controller.submit([str(folder) + os.sep])
+        assert gui.statusLabel.text() == "Scanning run…"
+        wait_parsing(qtbot, importer, held)
+        qtbot.waitUntil(lambda: gui.statusLabel.text() == "Loading 3 file(s): 0 read", timeout=WAIT_MS)
+
+        importer.release()
+        wait_finished(qtbot, recorder, req_id)
 
     def testNothingToLoadStaysBusy(self, qtbot, gui, tmp_path):
         controller, progress = gui._load_controller, gui.progress

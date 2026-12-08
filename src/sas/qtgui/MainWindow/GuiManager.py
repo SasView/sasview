@@ -471,7 +471,12 @@ class GuiManager:
         self._waiting_dialog: ClosingDialog | None = None
 
     def onLoadStarted(self, request_id: int, paths: list[str]):
-        self.communicator.statusBarUpdateSignal.emit(f"Scanning {len(paths)} item(s)…")
+        # Only names here
+        if len(paths) == 1:
+            what = os.path.basename(os.path.normpath(paths[0])) or paths[0]
+        else:
+            what = f"{len(paths)} items"
+        self.communicator.statusBarUpdateSignal.emit(f"Scanning {what}…")
 
     def onLoadProgress(self, request_id: int, attempted: int, total: int | None):
         if not total:
@@ -480,6 +485,8 @@ class GuiManager:
             self.progress.setTextVisible(False)
             self.progress.setVisible(True)
             return
+        # Discovery is done, so the number of files is known
+        self.communicator.statusBarUpdateSignal.emit(f"Loading {total} file(s): {attempted} read")
         self.progress.setRange(0, 100)
         self.progress.setTextVisible(True)
         self.updateProgressBar(int(100 * attempted / total))
