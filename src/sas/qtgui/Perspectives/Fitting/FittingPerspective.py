@@ -79,7 +79,7 @@ class FittingWindow(Perspective):
         self.reinitFitWidget()
 
     def reinitFitWidget(self):
-        new_widget = FittingWidget(self._parent, self.associatedSasMeasurement)
+        new_widget = NewFittingWidget(self._parent, self.associatedSasMeasurement)
         # TODO: We might want to warn the user if they've modified some of the
         # parameters in the widget, as these will all be removed.
         self.layout.replaceWidget(self._fitWidget, new_widget)
