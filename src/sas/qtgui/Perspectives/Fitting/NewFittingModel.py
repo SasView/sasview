@@ -70,4 +70,6 @@ class NewFittingModel:
         # TODO: Do stuff with the results as well.
         fit(problem, method="lm")
         # TODO: Better name.
-        return SasMeasurement("Fit", {"Q": Quantity(curve.x, angstroms), "I": Quantity(curve.y, angstroms)}, one_dim)
+        # TODO: Really, we should be able to merge the data, and theory while
+        # preserving the information in units.
+        return SasMeasurement("Fit", {"Q": Quantity(self._data.abscissae.axes[0].value, angstroms), "I": Quantity(fitness.theory, angstroms)}, one_dim)
