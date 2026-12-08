@@ -16,9 +16,12 @@ from PySide6.QtWidgets import QApplication, QLineEdit, QMainWindow, QMdiArea, QV
 
 import sas.qtgui.MainWindow.GuiManager as GuiManagerModule
 from sas import config
+from sas.data_manager import NewDataManager
 from sas.qtgui.MainWindow.GuiManager import GuiManager
 from sas.qtgui.MainWindow.UI.MainWindowUI import Ui_SasView
 from sas.qtgui.MainWindow.WorkspaceManager import FloatingWindow, WorkspaceManager
+from sas.qtgui.Perspectives.Fitting.FitThread import fits_idle
+from sas.qtgui.Perspectives.Fitting.UnitTesting.FitThreadTest import FakeFitter, start_fit
 from sas.qtgui.Utilities.GuiUtils import Communicate
 
 
@@ -67,6 +70,23 @@ class FakePerspective(Hosted):
         self.allow_close = value
 
 
+def build_gui_manager(window: MainWindow) -> GuiManager:
+    """A GuiManager on ``window`` with its menus, status bar and data loader, but no perspectives or widgets."""
+    gui = GuiManager.__new__(GuiManager)
+    gui._workspace = gui._parent = window
+    gui.communicator = Communicate()
+    gui.communicator.statusBarUpdateSignal.connect(gui.updateStatusBar)
+    gui._current_perspective = None
+    gui.loadedPerspectives = {}
+    gui._connected_undo_stack = None
+    gui._connected_tabbed_perspective = None
+    gui._data_manager = NewDataManager()
+    gui.addTriggers()
+    gui.statusBarSetup()
+    gui.setupDataLoader()
+    return gui
+
+
 class GuiManagerWorkspaceTest:
 
     @pytest.fixture
@@ -74,14 +94,7 @@ class GuiManagerWorkspaceTest:
         window = MainWindow()
         window.resize(1000, 800)
         window.show()
-        gui = GuiManager.__new__(GuiManager)
-        gui._workspace = gui._parent = window
-        gui.communicator = Communicate()
-        gui._current_perspective = None
-        gui.loadedPerspectives = {}
-        gui._connected_undo_stack = None
-        gui._connected_tabbed_perspective = None
-        gui.addTriggers()
+        gui = build_gui_manager(window)
         flush()
         yield gui
         window.close()
@@ -228,3 +241,21 @@ class GuiManagerWorkspaceTest:
             assert len(gui._workspace.findChildren(FloatingWindow)) == 2
             gui.saveCustomConfig.assert_not_called()
         assert manager.is_hosted(attached) and not manager.is_detached(attached)
+
+    def testQuitStopsARunningFitBeforeClosing(self, gui, qtbot, monkeypatch):
+        monkeypatch.setattr(GuiManagerModule, "hidable_dialog",
+                            lambda *args, **kwargs: SimpleNamespace(result=True, ask_again=True))
+        monkeypatch.setattr(GuiManagerModule, "reactor", mock.MagicMock())
+        gui.saveCustomConfig = mock.MagicMock()
+        fitter = FakeFitter()  # never released: only stopping ends it
+        _, handler = start_fit(fitter, mock.MagicMock())
+        assert fitter.started.wait(5)
+
+        assert gui.quitApplication() is False
+        assert gui._waiting_dialog.isVisible()
+        gui.saveCustomConfig.assert_not_called()
+
+        qtbot.waitUntil(lambda: not gui._workspace.isVisible(), timeout=5000)
+        assert fits_idle()
+        handler.stop.assert_called_once()
+        gui.saveCustomConfig.assert_called_once()

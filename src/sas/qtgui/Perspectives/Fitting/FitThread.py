@@ -1,10 +1,36 @@
 import logging
 import time
 import traceback
+from weakref import WeakSet
+
+from PySide6.QtCore import QThreadPool
 
 from sas.sascalc.data_util.calcthread import CalcThread
 
 logger = logging.getLogger(__name__)
+
+_pool: QThreadPool | None = None
+# WeakSet, so finished fits get deleted.
+_fits: WeakSet = WeakSet()
+
+
+def _fit_pool() -> QThreadPool:
+    global _pool
+    if _pool is None:
+        _pool = QThreadPool()
+    return _pool
+
+
+def stop_all_fits() -> None:
+    """Ask every fit to stop at its next check for interruption."""
+    for fit in list(_fits):
+        fit.stop()
+
+
+def fits_idle() -> bool:
+    """True if no fit is running or waiting to run."""
+    return _pool is None or _pool.waitForDone(0)
+
 
 def map_getattr(classInstance, classFunc, *args):
     """
@@ -38,7 +64,8 @@ class FitThread(CalcThread):
                  pars=None,
                  completefn=None,
                  updatefn=None,
-                 yieldtime=0.03,
+                 # No need to yield, since Python switches threads by itself
+                 yieldtime=0.0,
                  worktime=0.03,
                  reset_flag=False):
         CalcThread.__init__(self,
@@ -56,6 +83,10 @@ class FitThread(CalcThread):
         self.updatefn = updatefn
         #Relative error desired in the sum of squares.
         self.reset_flag = reset_flag
+
+    def _start_thread(self):
+        _fits.add(self)
+        _fit_pool().start(self._run)
 
     def isquit(self):
         """

@@ -6,7 +6,7 @@ import webbrowser
 from typing import cast
 
 from packaging.version import Version
-from PySide6.QtCore import QLocale, Qt, Slot
+from PySide6.QtCore import QLocale, Qt, QTimer, Slot
 from PySide6.QtGui import QStandardItem, QTextCursor
 from PySide6.QtWidgets import (
     QDialog,
@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QMdiSubWindow,
     QMessageBox,
     QProgressBar,
+    QProgressDialog,
     QTabWidget,
     QTextBrowser,
 )
@@ -31,6 +32,8 @@ import sas.qtgui.Utilities.GuiUtils as GuiUtils
 import sas.qtgui.Utilities.ObjectLibrary as ObjectLibrary
 import sas.system.version
 from sas import config
+from sas.data_load_controller import DataLoadController
+from sas.data_load_discovery import LoadOutcome, LoadResult
 from sas.data_manager import NewDataManager, TrackedData
 from sas.qtgui.Calculators.DataOperationUtilityPanel import DataOperationUtilityPanel
 from sas.qtgui.Calculators.DensityPanel import DensityPanel
@@ -44,6 +47,7 @@ from sas.qtgui.MainWindow.CategoryManager import CategoryManager
 from sas.qtgui.MainWindow.PackageGatherer import PackageGatherer
 from sas.qtgui.MainWindow.WelcomePanel import WelcomePanel
 from sas.qtgui.Perspectives.Corfunc.CorfuncPerspective import CorfuncWindow
+from sas.qtgui.Perspectives.Fitting.FitThread import fits_idle, stop_all_fits
 from sas.qtgui.Perspectives.Fitting.FittingPerspective import FittingWindow
 from sas.qtgui.Perspectives.Invariant.InvariantPerspective import InvariantWindow
 from sas.qtgui.Perspectives.Inversion.InversionPerspective import InversionWindow
@@ -62,7 +66,7 @@ from sas.qtgui.Utilities.MuMag.MuMag import MuMag
 from sas.qtgui.Utilities.NewVersion.NewVersionAvailable import get_current_release_version
 from sas.qtgui.Utilities.OrientationViewer.OrientationViewer import show_orientation_viewer
 from sas.qtgui.Utilities.PluginManager import PluginManager
-from sas.qtgui.Utilities.Preferences.PreferencesPanel import PreferencesPanel
+from sas.qtgui.Utilities.Preferences.PreferencesPanel import PreferencesPanel, restart_main
 from sas.qtgui.Utilities.Reports.ReportDialog import ReportDialog
 from sas.qtgui.Utilities.ResultPanel import ResultPanel
 from sas.qtgui.Utilities.SASBDB.sasbdb_loader import load_downloaded_dataset
@@ -79,6 +83,9 @@ from sas.system.version import __release_date__ as SASVIEW_RELEASE_DATE
 from sas.system.version import __version__ as SASVIEW_VERSION
 
 logger = logging.getLogger(__name__)
+
+# How often (in ms) quitting checks whether the fits have stopped.
+FIT_STOP_POLL_MS = 50
 
 
 class GuiManager:
@@ -114,6 +121,9 @@ class GuiManager:
         self._data_manager.new_plot.connect(self.new_plot_window)
         self._data_manager.removed_plot.connect(self.removed_plot)
         self._data_manager.replace_plot.connect(self.replace_plot)
+
+        # Loads data files in the background for the data explorer
+        self.setupDataLoader()
 
         # Create action triggers
         self.addTriggers()
@@ -181,7 +191,7 @@ class GuiManager:
         # Add FileDialog widget as docked - Perspectives must be loaded to ensure default perspective is shown
         # self.filesWidget = DataExplorerWindow(self._parent, self, manager=self._data_manager)
         # TODO: Is this a good opportunity to change this name? dataExplorer would be better I think.
-        self.filesWidget = NewDataExplorer(self._data_manager ,self._parent)
+        self.filesWidget = NewDataExplorer(self._data_manager, self._load_controller, self._parent)
         self.filesWidget.new_perspective.connect(self.new_perspective)
         ObjectLibrary.addObject('DataExplorer', self.filesWidget)
 
@@ -417,6 +427,42 @@ class GuiManager:
         self.progress.setTextVisible(True)
         self.progress.setVisible(False)
 
+    def setupDataLoader(self):
+        """
+        Create the background loader for data files
+        """
+        self._load_controller = DataLoadController(self._data_manager, self._parent)
+        self._load_controller.request_started.connect(self.onLoadStarted)
+        self._load_controller.request_progress.connect(self.onLoadProgress)
+        self._load_controller.request_finished.connect(self.onLoadFinished)
+        self._quit_finished = False
+        self._quit_draining = False
+        self._restart_requested = False
+        self._waiting_dialog: QProgressDialog | None = None
+
+    def onLoadStarted(self, request_id: int, paths: list[str]):
+        self.communicator.statusBarUpdateSignal.emit(f"Scanning {len(paths)} item(s)…")
+
+    def onLoadProgress(self, request_id: int, attempted: int, total: int | None):
+        if not total:
+            # Still scanning, or nothing to load: busy mode, without a percentage.
+            self.progress.setRange(0, 0)
+            self.progress.setTextVisible(False)
+            self.progress.setVisible(True)
+            return
+        self.progress.setRange(0, 100)
+        self.progress.setTextVisible(True)
+        self.updateProgressBar(int(100 * attempted / total))
+
+    def onLoadFinished(self, result: LoadResult):
+        if result.outcome is LoadOutcome.SHUTDOWN:
+            return
+        self.communicator.statusBarUpdateSignal.emit(result.summary())
+
+        if self._load_controller.isSettled():
+            self.progress.setRange(0, 100)
+            self.updateProgressBar(-1)
+
 
     def fileWasRead(self, data):
         """
@@ -649,31 +695,82 @@ class GuiManager:
         return self.filesWidget.itemFromFilename(filename)
 
 
-    def quitApplication(self):
+    def quitApplication(self, restart: bool = False) -> bool:
         """
-        Close the reactor and exit nicely.
+        Close the reactor and exit nicely, then restart SasView if requested.
+
+        Returns True if the application may close now.
         """
+        if self._quit_finished:
+            return True
+        if self._quit_draining:
+            return False
+
         # Display confirmation messagebox
         quit_msg = "Are you sure you want to exit the application?"
 
         answer = hidable_dialog("Exit SasView", quit_msg, config.SHOW_EXIT_MESSAGE, parent=self._parent)
 
-        if answer.result:
+        if not answer.result:
+            return False
 
-            # Only set ask again on accepted quit, otherwise the user might
-            # never be able to leave SasView (@butlerpd might prefer this behaviour though)
-            config.SHOW_EXIT_MESSAGE = answer.ask_again
+        # Only set ask again on accepted quit, otherwise the user might
+        # never be able to leave SasView (@butlerpd might prefer this behaviour though)
+        config.SHOW_EXIT_MESSAGE = answer.ask_again
+        self._restart_requested = restart
 
-            # Close detached windows explicitly; owning them does not close them
-            self.workspace_manager.close_all_floating()
-
-            # save the paths etc.
-            self.saveCustomConfig()
-            self.communicator.closeSignal.emit()
-            reactor.callFromThread(reactor.stop)
+        if self._load_controller.isIdle() and fits_idle():
+            self._finishQuit()
             return True
 
+        self._quit_draining = True
+        stop_all_fits()
+        # Connect before shutdown(), so drained can't be missed even if it were ever emitted synchronously
+        self._load_controller.drained.connect(self._onLoaderDrained, Qt.ConnectionType.SingleShotConnection)
+        self._showWaitingForBackgroundWork()
+        self._load_controller.shutdown()
         return False
+
+    def _finishQuit(self):
+        """The close sequence. Runs at most once, and only once the loader and the fits are idle."""
+        if self._quit_finished:
+            return
+        self._quit_finished = True
+        if self._waiting_dialog is not None and isValid(self._waiting_dialog):
+            self._waiting_dialog.close()
+
+        # Close detached windows explicitly; owning them does not close them
+        self.workspace_manager.close_all_floating()
+
+        # save the paths etc.
+        self.saveCustomConfig()
+        self.communicator.closeSignal.emit()
+        reactor.callFromThread(reactor.stop)
+
+        if self._restart_requested:
+            # The loader's worker thread and the fits have already exited
+            restart_main()
+
+    def _onLoaderDrained(self):
+        """Close once the fits have stopped."""
+        if not fits_idle():
+            QTimer.singleShot(FIT_STOP_POLL_MS, self._onLoaderDrained)
+            return
+        self._finishQuit()
+        # closeEvent -> quitApplication() -> True, so the window is accepted this time
+        self._parent.close()
+
+    def _showWaitingForBackgroundWork(self):
+        """A non-modal note that SasView closes once loading and fitting have stopped. Closing it changes nothing."""
+        dialog = QProgressDialog("Waiting for loading and fitting to stop…", None, 0, 0, self._parent)
+        dialog.setWindowTitle("Closing SasView")
+        dialog.setCancelButton(None)
+        dialog.setWindowModality(Qt.WindowModality.NonModal)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.setMinimumDuration(0)
+        dialog.show()
+        self._waiting_dialog = dialog
+        self.communicator.statusBarUpdateSignal.emit("SasView is closing")
 
 
     def checkUpdate(self):

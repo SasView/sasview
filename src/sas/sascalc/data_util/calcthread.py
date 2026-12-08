@@ -47,7 +47,7 @@ class CalcThread:
         thread.stop()              # clear the queue and halt
         thread.interrupt()         # halt the current work unit but continue
         thread.ready(delay=0.)     # request an update signal after delay
-        thread.isrunning()         # returns true if compute() is running
+        thread.isrunning()         # returns true while work is queued or running
 
     Use queue() when all work must be done.  Use requeue() when intermediate
     work items don't need to be done (e.g., in response to a mouse move
@@ -129,13 +129,20 @@ class CalcThread:
     def queue(self, *args, **kwargs):
         """Add a work unit to the end of the queue.  See the compute()
         method for details of the arguments to the work unit."""
-        self._lock.acquire()
-        self._queue.append((args, kwargs))
-        # Cannot do start_new_thread call within the lock
-        self._lock.release()
-        if not self._running:
+        with self._lock:
+            self._queue.append((args, kwargs))
+            # Decided under the lock, so two calls can't start two threads, and a thread that is just
+            # finding the queue empty can't miss this unit. The work counts as running from here on.
+            start = not self._running
+            self._running = True
+        if start:
             self._time_for_update = perf_counter() + 1e6
-            thread.start_new_thread(self._run, ())
+            # Cannot start the thread within the lock
+            self._start_thread()
+
+    def _start_thread(self):
+        """Run _run on a new thread. Subclasses may run it elsewhere, such as on a thread pool."""
+        thread.start_new_thread(self._run, ())
 
     def requeue(self, *args, **kwargs):
         """Replace the work unit on the end of the queue.  See the compute()
@@ -253,17 +260,13 @@ class CalcThread:
         # thread when the queue is empty and start a new thread when
         # there is more work to be done.
         while True:
-            self._lock.acquire()
-            self._time_for_nap = perf_counter() + self.worktime
-            self._running = True
-
-            if len(self._queue) == 0:
-                break
-
-            self._interrupting = False
-            args, kwargs = self._queue[0]
-            self._queue = self._queue[1:]
-            self._lock.release()
+            with self._lock:
+                if not self._queue:
+                    self._running = False
+                    return
+                self._time_for_nap = perf_counter() + self.worktime
+                self._interrupting = False
+                args, kwargs = self._queue.pop(0)
 
             try:
                 self.compute(*args, **kwargs)
@@ -273,8 +276,6 @@ class CalcThread:
 
             except Exception:
                 self.exception()
-
-        self._running = False
 
 
 # ======================================================================
