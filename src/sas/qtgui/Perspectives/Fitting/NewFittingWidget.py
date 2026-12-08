@@ -1,5 +1,5 @@
 from typing import cast
-from sasmodels.core import load_model
+from sasmodels.core import load_model_info
 from sas.qtgui.MainWindow.CategoryManager import Categories
 from sas.qtgui.Perspectives.Fitting.NewFittingModel import NewFittingModel
 from sasmodels.sasview_model import SasviewModel
@@ -46,7 +46,7 @@ class NewFittingWidget(QWidget, Ui_FittingWidgetUI):
         return self.cbModel.currentText()
 
     def onModelChange(self):
-        self._fitting_model = NewFittingModel(self._data, load_model(self.current_model_name))
+        self._fitting_model = NewFittingModel(self._data, load_model_info(self.current_model_name))
 
     def setEnablementForDataLoaded(self):
         if not self._data:
