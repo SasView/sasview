@@ -28,10 +28,10 @@ class NewFittingModel:
         if self._model_info:
             self._kernel_model = build_model(self._model_info)
             # TODO: For debugging purposes. Remove before merging.
-            print(self._model_info.parameters.user_parameters(self._model_info.parameters.defaults))
-        # TODO: Init with default parameters for `_raw_model`. Need to fetch
-        # this from somewhere.
-        self._params = []
+            self._params = self._model_info.parameters.user_parameters(self._model_info.parameters.defaults)
+            print(self._params)
+        else:
+            self._params = []
 
     @property
     def is_theory(self) -> bool:
