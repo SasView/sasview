@@ -29,7 +29,7 @@ class NewFittingModel:
         if self._model_info:
             self._kernel_model = build_model(self._model_info)
             # TODO: For debugging purposes. Remove before merging.
-            self._params = create_parameters(self._model_info).values()
+            self._params = create_parameters(self._model_info)[0].values()
             print(self._params)
         else:
             self._params = []
