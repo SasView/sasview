@@ -1,3 +1,4 @@
+from sasdata.quantities.units import symbol_lookup
 from sas.qtgui.Perspectives.Fitting.NewSasFitness import NewSasFitness
 from sasmodels.direct_model import call_kernel
 from sasdata.dataset_types import one_dim
