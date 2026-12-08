@@ -1,17 +1,13 @@
 """Objects stored in the data manager, such as loaded data, fits and plots."""
 from abc import ABC
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
 
 from sasdata.data import SasData
 from sasdata.trend import NamedTrend
 
-from sas.data_references import OwnedReference, Reference, ReferenceField, ReferenceList
+from sas.data_references import Reference, ReferenceField, ReferenceList
 from sas.refactored_plotting.PlotModifiers import PlotModifier
 from sas.stored_item import ItemCategory, StoredItem
-
-if TYPE_CHECKING:
-    from sas.data_manager import NewDataManager
 
 
 class FitModelParameters(ABC):
@@ -34,7 +30,7 @@ class SasDataItem(StoredItem):
 
 @dataclass(eq=False)
 class TrendItem(StoredItem):
-    """Stores a trend, borrowing the items that hold its data. Stored with `register_trend`."""
+    """Stores a trend, borrowing the items that hold its data."""
     trend: NamedTrend
     data: ReferenceList[SasDataItem] = field(default_factory=ReferenceList)
 
@@ -45,23 +41,6 @@ class TrendItem(StoredItem):
     @property
     def category(self) -> ItemCategory:
         return ItemCategory.TREND
-
-
-def register_trend(manager: "NewDataManager", trend: NamedTrend, data: list[SasDataItem]) -> OwnedReference[TrendItem]:
-    """Store trend as a top-level item, borrowing the items of data that hold the trend's data. The trend may have left
-    out some of the data it was made from."""
-    used = [datum for datum in data if any(datum.sas_data is kept for kept in trend.data)]
-    assert len(used) == len(trend.data), "data must include the item holding each of the trend's data."
-    item = TrendItem(trend)
-    ref = manager.register_item(None, item)
-    for datum in used:
-        item.data.append(manager.get_reference(item, datum))
-    return ref
-
-
-def default_trend_name(manager: "NewDataManager") -> str:
-    """The name a new trend gets unless the user picks another."""
-    return f"Trend #{len(manager.items_of_type(TrendItem)) + 1}"
 
 
 @dataclass(eq=False)

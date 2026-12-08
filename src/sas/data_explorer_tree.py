@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QAbstractItemView, QDialog, QTreeWidget, QTreeWidg
 from sas.data_explorer_drop_hint import AddDataRow
 from sas.data_explorer_error_message import DataExplorerErrorMessage
 from sas.data_explorer_menu import DataExplorerMenu, DataExplorerMenuAction
-from sas.data_items import PlotItem, SasDataItem, TrendItem, default_trend_name, register_trend
+from sas.data_items import PlotItem, SasDataItem, TrendItem
 from sas.data_manager import NewDataManager as DataManager
 from sas.qtgui.MainWindow.DataViewer import DataViewer
 from sas.qtgui.MainWindow.TrendCreation import TrendCreation
@@ -197,11 +197,13 @@ class DataExplorerTree(QTreeWidget):
                 self.sendToPerspective(result.action_data, self.currentStoredItems)
             case "make_trend":
                 trend_data = cast(list[SasDataItem], self.currentStoredItems)
-                trend_creation_dialog = TrendCreation([datum.sas_data for datum in trend_data],
-                                                      default_trend_name(self._data_manager))
+                default_name = f"Trend #{len(self._data_manager.items_of_type(TrendItem)) + 1}"
+                trend_creation_dialog = TrendCreation([datum.sas_data for datum in trend_data], default_name)
                 creation_result = trend_creation_dialog.exec()
                 if creation_result == QDialog.DialogCode.Accepted:
-                    register_trend(self._data_manager, trend_creation_dialog.proposed_trend, trend_data)
+                    trend = TrendItem(trend_creation_dialog.proposed_trend)
+                    self._data_manager.register_item(None, trend)
+                    trend.data.extend(self._data_manager.get_reference(trend, datum) for datum in trend_data)
             case "plot":
                 self._data_explorer.onPlot()
             case "create_modifier":

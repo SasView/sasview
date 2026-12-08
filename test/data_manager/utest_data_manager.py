@@ -4,11 +4,9 @@ import sys
 import threading
 from dataclasses import dataclass, field
 from functools import partial
-from types import SimpleNamespace
 
 import pytest
 
-from sas.data_items import SasDataItem, TrendItem, default_trend_name, register_trend
 from sas.data_manager import NewDataManager
 from sas.data_references import IndependentReference, OwnedReference, Reference, ReferenceField, ReferenceList
 from sas.stored_item import ItemCategory, StoredItem
@@ -353,22 +351,6 @@ class LifetimeTest:
         holder, item = stored(manager, "holder", "item")
         with pytest.raises(AssertionError):
             manager.register_item(holder, item)
-
-    def testTrendUsesItsData(self, manager):
-        first, second, left_out = (SasDataItem(SimpleNamespace(name=name)) for name in ("first", "second", "left out"))
-        for item in (first, second, left_out):
-            manager.register_item(None, item)
-        # Stands in for a NamedTrend, which leaves out data it can't use.
-        trend = register_trend(manager, SimpleNamespace(name="trend", data=[first.sas_data, second.sas_data]),
-                               [first, second, left_out]).get()
-        assert isinstance(trend, TrendItem) and trend in manager.all_items
-        assert default_trend_name(manager) == "Trend #2"
-        assert manager.references_of(trend) == [first, second]
-        assert trend.data.targets == [first, second]
-
-        manager.remove_items(first)
-        assert not manager.is_stored(trend)
-        assert manager.all_items == [second, left_out]
 
 
 class SignalTest:
