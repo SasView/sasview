@@ -1,5 +1,5 @@
-from bumps.cli import load_model
 from typing import cast
+from sasmodels.core import load_model
 from sas.qtgui.MainWindow.CategoryManager import Categories
 from sas.qtgui.Perspectives.Fitting.NewFittingModel import NewFittingModel
 from sasmodels.sasview_model import SasviewModel
