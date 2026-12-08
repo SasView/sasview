@@ -33,6 +33,7 @@ class NewFittingModel:
             print(self._params)
         else:
             self._params = []
+            self._kernel_model = None
 
     @property
     def is_theory(self) -> bool:
