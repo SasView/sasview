@@ -26,7 +26,7 @@ class NewFittingModel:
         self._data = data
         self._model_info = model_to_use
         if self._model_info:
-            self._kernel_model = build_model(self._model_info.name)
+            self._kernel_model = build_model(self._model_info)
         # TODO: Init with default parameters for `_raw_model`. Need to fetch
         # this from somewhere.
         self._params = []
