@@ -28,8 +28,9 @@ class NewFittingModel:
         self._model_info = model_to_use
         if self._model_info:
             self._kernel_model = build_model(self._model_info)
-            # TODO: For debugging purposes. Remove before merging.
             self._params = list(create_parameters(self._model_info)[0].values())
+            # TODO: This is temporary. In a later branch, this should all be
+            # configurable from the widget.
             self._params[0].fixed = False
             print(self._params)
         else:
