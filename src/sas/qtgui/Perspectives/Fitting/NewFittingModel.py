@@ -60,7 +60,7 @@ class NewFittingModel:
         raise ValueError(f"{param_name} doesn't exist in this model.")
 
     def do_fit(self) -> SasMeasurement:
-        calculator = self._kernel_model.make_kernel(self._data.abscissae.axes[0].value)
+        calculator = self._kernel_model.make_kernel([q_axis.value for q_axis in self._data.abscissae.axes])
         # TODO: We need to handle what to do for theory curves.
         if self._data is None:
             raise NotImplementedError("Theory is not supported yet.")
