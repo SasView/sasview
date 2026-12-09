@@ -76,6 +76,7 @@ class FittingWindow(Perspective):
 
     def reinitFitWidget(self):
         new_widget = FittingWidget(
+            self,
             self._parent,
             self.associatedDataItem.sas_data if self.associatedDataItem else None,
         )
