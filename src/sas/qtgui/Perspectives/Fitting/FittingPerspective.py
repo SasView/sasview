@@ -1,4 +1,3 @@
-from sas.qtgui.Perspectives.Fitting.NewFittingWidget import NewFittingWidget
 from typing import override
 
 from bumps import options
@@ -10,6 +9,7 @@ from sasdata.data import SasMeasurement
 from sas.data_manager import NewDataManager, TrackedData
 from sas.qtgui.Perspectives.Fitting.FittingOptions import FittingOptions
 from sas.qtgui.Perspectives.Fitting.GPUOptions import GPUOptions
+from sas.qtgui.Perspectives.Fitting.NewFittingWidget import NewFittingWidget
 from sas.qtgui.Perspectives.UndoRedo import UndoStack
 from sas.qtgui.Utilities.Reports.reportdata import ReportData
 from sas.refactored import Perspective, TrackedFit, TrackedPlot

@@ -1,21 +1,19 @@
-from sas.refactored import FittingPerspectiveModelParameters
-from sasdata.quantities.unit_parser import parse_unit
-from sasmodels.core import build_model
-from sasmodels.modelinfo import ModelInfo
-from sasmodels.bumps_model import create_parameters
-from sasdata.quantities.units import symbol_lookup
-from sas.qtgui.Perspectives.Fitting.NewSasFitness import NewSasFitness
-from sasmodels.direct_model import call_kernel
-from sasdata.dataset_types import one_dim
 from bumps.fitproblem import FitProblem
-from bumps.curve import Curve
 from bumps.fitters import fit
 from bumps.parameter import Parameter
-from sasdata.data import Quantity
-from sasmodels.bumps_model import Model, Experiment
+
+from sasdata.data import Quantity, SasMeasurement
+from sasdata.dataset_types import one_dim
+from sasdata.quantities.unit_parser import parse_unit
+from sasdata.quantities.units import symbol_lookup
+from sasmodels.bumps_model import create_parameters
+from sasmodels.core import build_model
 from sasmodels.kernel import KernelModel
-from sasdata.data import SasMeasurement
+from sasmodels.modelinfo import ModelInfo
+
 from sas import config
+from sas.qtgui.Perspectives.Fitting.NewSasFitness import NewSasFitness
+from sas.refactored import FittingPerspectiveModelParameters
 
 angstroms = symbol_lookup["Ang"]
 inverse_cm = parse_unit("1/cm")

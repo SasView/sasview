@@ -12,6 +12,7 @@ import sas.qtgui.Utilities.GuiUtils as GuiUtils
 from sas.qtgui.Perspectives.Fitting.UI.OptionsWidgetUI import Ui_tabOptions
 from sas.qtgui.Plotting.PlotterData import Data2D
 
+
 @dataclass
 class OptionsState:
     """

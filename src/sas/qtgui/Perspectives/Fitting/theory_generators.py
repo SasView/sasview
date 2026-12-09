@@ -1,9 +1,10 @@
-from sasdata.dataset_types import one_dim, two_dim
-from sas.qtgui.Perspectives.Fitting.OptionsWidget import OptionsWidget
-from sasdata.data import SasMeasurement, Quantity
-from sasdata.quantities.unit_parser import parse_unit
-from sasdata.quantities.units import symbol_lookup
 import numpy as np
+
+from sasdata.data import Quantity, SasMeasurement
+from sasdata.dataset_types import one_dim, two_dim
+from sasdata.quantities.units import symbol_lookup
+
+from sas.qtgui.Perspectives.Fitting.OptionsWidget import OptionsWidget
 
 # TODO: This is a temporary solution until we work out the optimal way to fetch
 # specific units.
