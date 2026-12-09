@@ -1,3 +1,6 @@
+from sasmodels.modelinfo import ModelInfo
+from bumps.parameter import Parameter
+from dataclasses import dataclass
 from PySide6.QtCore import Signal
 import logging
 from abc import ABC, abstractmethod
@@ -130,6 +133,11 @@ class Theory:
 
 class FitModelParameters(ABC):
     pass
+
+@dataclass(frozen=True)
+class FittingPerspectiveModelParameters(FitModelParameters):
+    model_info: ModelInfo
+    params: list[Parameter]
 
 class TrackedFit:
     _data_manager: "DataManager"
