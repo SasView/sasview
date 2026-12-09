@@ -31,7 +31,7 @@ class FittingWindow(Perspective):
         # Initialize fitting widget.
         self._parent = parent
         self.layout = QVBoxLayout(self)
-        self._fitWidget = NewFittingWidget(self._parent)
+        self._fitWidget = NewFittingWidget(self, self._parent)
         self.layout.addWidget(self._fitWidget)
 
         # Deal with signals
