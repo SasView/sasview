@@ -72,10 +72,6 @@ class FittingWindow(Perspective):
 
     @override
     def newData(self):
-        # TODO: This print statement is here for testing purposes only. Its only
-        # here because Fitting can't handle SasMeasurement objects yet. It'll be
-        # removed later once this functionality is restored.
-        print("Placeholder - data sent")
         self.reinitFitWidget()
 
     def reinitFitWidget(self):
