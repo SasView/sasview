@@ -77,5 +77,4 @@ class NewFittingWidget(QWidget, Ui_FittingWidgetUI):
 
     def onFit(self):
         fit_data = self._fitting_model.do_fit()
-        # TODO: Add this to the data explorer
-        print(fit_data)
+        self._parent_perspective.onNewFit(fit_data)
