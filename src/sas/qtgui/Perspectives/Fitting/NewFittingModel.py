@@ -1,3 +1,4 @@
+from sasdata.quantities.unit_parser import parse_unit
 from sasmodels.core import build_model
 from sasmodels.modelinfo import ModelInfo
 from sasmodels.bumps_model import create_parameters
@@ -16,6 +17,7 @@ from sasdata.data import SasMeasurement
 from sas import config
 
 angstroms = symbol_lookup["Ang"]
+inverse_cm = parse_unit("1/cm")
 
 
 class NewFittingModel:
@@ -72,4 +74,4 @@ class NewFittingModel:
         fit(problem, method=config.FITTING_DEFAULT_OPTIMIZER)
         # TODO: Really, we should be able to merge the data, and theory while
         # preserving the information in units.
-        return SasMeasurement("Fit", {"Q": Quantity(self._data.abscissae.axes[0].value, angstroms), "I": Quantity(fitness.theory, angstroms)}, one_dim)
+        return SasMeasurement("Fit", {"Q": Quantity(self._data.abscissae.axes[0].value, angstroms), "I": Quantity(fitness.theory, inverse_cm)}, one_dim)
