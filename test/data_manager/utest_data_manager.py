@@ -1,6 +1,4 @@
 """Tests for the Qt-free data manager and the references holders keep to stored objects."""
-import subprocess
-import sys
 from dataclasses import dataclass, field
 from functools import partial
 
