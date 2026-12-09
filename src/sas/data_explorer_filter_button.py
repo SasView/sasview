@@ -2,13 +2,15 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QPainter, QPalette, QPen, QPolygonF
 from PySide6.QtWidgets import QMenu, QToolButton, QWidget
 
-# The item types the explorer can show or hide: key -> menu label.
-FILTER_TYPES: dict[str, str] = {
-    "Data": "Data",
-    "Trend": "Trends",
-    "Perspective": "Perspectives",
-    "Theory": "Theories",
-    "Plot": "Plots",
+from sas.stored_item import ItemCategory
+
+# The menu label of each item category the explorer can show or hide.
+FILTER_TYPES: dict[ItemCategory, str] = {
+    ItemCategory.DATA: "Data",
+    ItemCategory.TREND: "Trends",
+    ItemCategory.PERSPECTIVE: "Perspectives",
+    ItemCategory.THEORY: "Theories",
+    ItemCategory.PLOT: "Plots",
 }
 
 
@@ -29,7 +31,7 @@ class DataExplorerFilterButton(QToolButton):
     the explorer shows. Everything is shown by default; while anything is
     hidden, the funnel is filled in so it's clear the view is filtered."""
 
-    # Carries shown_types(), the keys of the item types to show.
+    # Carries shown_types(), the item categories to show.
     filters_changed = Signal(object)
 
     def __init__(self, parent: QWidget | None = None):
@@ -55,8 +57,8 @@ class DataExplorerFilterButton(QToolButton):
 
         self._update_state()
 
-    def shown_types(self) -> set[str]:
-        """The keys of FILTER_TYPES whose items should be shown."""
+    def shown_types(self) -> set[ItemCategory]:
+        """The item categories whose items should be shown."""
         return {key for key, action in self._actions.items() if action.isChecked()}
 
     def is_filtering(self) -> bool:

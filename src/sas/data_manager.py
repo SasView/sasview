@@ -1,222 +1,217 @@
-from typing import TypeVar
+"""The central storage of all data in SasView."""
+import logging
+import threading
+from typing import Literal, TypeVar, overload
 
-from PySide6.QtCore import QObject, Signal
-from PySide6.QtWidgets import QDialog, QTabWidget
+from blinker import Signal
 
-from sasdata.data import SasData, SasMeasurement
-from sasdata.trend import Trend
+from sas.data_references import IndependentReference, ItemNode, OwnedReference, Reference
+from sas.stored_item import ItemCategory, StoredItem
 
-from sas.refactored import Perspective, TrackedFit, TrackedPlot
-from sas.refactored_plotting.PlotModifiers import PlotModifier
+logger = logging.getLogger(__name__)
 
-# TODO: Add plots to this type.
-TrackedData = SasData | SasMeasurement | Perspective | Trend | TrackedFit | TrackedPlot | PlotModifier
+T = TypeVar('T', bound=StoredItem)
 
-T = TypeVar('T')
 
-# TODO: Probably want to handle order, if that is even relevant.
-valid_associations: list[tuple[str | type, str | type]] = [
-    ('Perspective', SasData),
-    ('Perspective', Trend),
-    ('Perspective', TrackedPlot),
-    (Trend, SasData),
-    (TrackedPlot, SasMeasurement),
-    (TrackedPlot, TrackedFit),
-    (TrackedPlot, PlotModifier),
-    (TrackedFit, SasData)
-]
+class _Root(StoredItem):
+    """The item of the data manager's root node, which owns the top-level items. It is never shown or sent."""
 
-# This is needed because the normal 'isinstance' builtin function annoyingly
-# doesn't work properly on QObjects. So we need this workaround.
+    @property
+    def display_name(self) -> str:
+        return "SasView"
 
-def isinstance_fix(obj: object, t: type | str) -> bool:
-    if isinstance(t, str) and hasattr(obj, 'inherits'):
-        return obj.inherits(t)
-    elif isinstance(t, type):
-        return isinstance(obj, t)
-    else:
-        return False
+    @property
+    def category(self) -> ItemCategory:
+        assert False, "The data manager's root has no category."
 
-def _unique(data: list[TrackedData]) -> list[TrackedData]:
-    """Drop repeats by identity. The same datum can be selected twice in the
-    tree, e.g. at the top level and again under a trend."""
-    unique: list[TrackedData] = []
-    for datum in data:
-        if not any(datum is seen for seen in unique):
-            unique.append(datum)
-    return unique
 
-# Making this a QObject so it'll support events.
-class NewDataManager(QObject):
-    # Don't mutate these directly, or scary bad stuff will happen.
-    _all_data_entries: list[TrackedData]
-    associations: list[tuple[TrackedData, TrackedData]]
-    # These all take in 'object' because PySide6 can't handle handle taking in
-    # objects that are not based on QObject.
-    new_data: Signal = Signal(object)
-    data_removed: Signal = Signal(object)
-    new_association: Signal = Signal(object, object)
-    new_plot: Signal = Signal(QTabWidget)
-    removed_plot: Signal = Signal(QTabWidget)
-    replace_plot: Signal = Signal(QTabWidget, QTabWidget)
-    new_perspective: Signal = Signal(QDialog)
-    removed_perspective: Signal = Signal(QDialog)
+def _send(signal: Signal, sender: object, **kwargs: object):
+    """Like `signal.send`, but exceptions raised by receivers are logged, so a failing receiver interrupts neither the
+    other receivers nor the update."""
+    for receiver in signal.receivers_for(sender):
+        try:
+            receiver(sender, **kwargs)
+        except Exception:
+            logger.exception("Error in data manager receiver %r", receiver)
+
+
+class NewDataManager:
+    """Stores all data in SasView. Changes are announced through the blinker signals set up in `__init__`, whose sender
+    is the object they are about, so `connect(receiver, sender=obj)` listens to a single object. Receivers are held
+    weakly, so connect bound methods or functions, not lambdas."""
 
     def __init__(self):
-        super().__init__()
-        self._all_data_entries = []
-        self.associations = []
+        self._nodes: dict[int, ItemNode] = {} # Keyed by id, since stored objects aren't necessarily hashable.
+        self._root = ItemNode(self, _Root()) # Owns the top-level items and cannot be removed.
+        self._thread_id = threading.get_ident()  # The only thread allowed to modify the data manager.
 
-    def _number_perspective(self, to_number: Perspective):
-        number = 1
-        # TODO: Comparing titles might not be the best way to do this.
-        relevant_perspective_numbers = [p.perspective_number for p in self._all_data_entries if hasattr(p, 'title') and p.title == to_number.title]
-        while number in relevant_perspective_numbers:
-            number += 1
-        to_number.perspective_number = number
+        self.item_added = Signal()  # (item): item was added to the top level.
+        self.item_removed = Signal()  # (item): item was removed, after the references it held were released.
 
-    def add_data(self, data: TrackedData):
-        self._all_data_entries.append(data)
-        # TODO: This is a bit of a dodgy way of checking for a perspective but isinstance won't work. I need to look
-        # into using ABC.
-        if hasattr(data, 'title'):
-            self._number_perspective(data)
-            self.new_perspective.emit(data)
-        self.new_data.emit(data)
+        # For the reference signals, kind is the type of the reference (see `Reference`).
+        self.reference_added = Signal()  # (holder, target=target, kind=kind): holder now references target.
+        self.reference_removed = Signal()  # (holder, target=target, kind=kind): holder no longer references target.
+        self.item_changed = Signal()  # (item): item changed.
 
-    def remove_data(self, data: TrackedData):
-        # We shouldn't be able to remove tracked data if its in an association
-        # because it may be in a perspective etc.
-        # TODO: Is it still ok to delete data in a plot if that plot is removed as well?
-        associations_to_remove: list[tuple[TrackedData, TrackedData]] = []
-        data_to_remove: list[TrackedData] = []
-        for assoc in self.associations:
-            if data in assoc:
-                other_datum = assoc[0] if assoc[1] == data else assoc[1]
-                # We can't remove data from a list that we're doing a for loop over so we need to defer this.
-                data_to_remove.append(other_datum)
-                associations_to_remove.append(assoc)
-        for assoc in associations_to_remove:
-            self.associations.remove(assoc)
-        for datum in data_to_remove:
-            self.remove_data(datum)
-        # As this is a recursive function, its possible that the data could've already been deleted before we get to
-        # this point. This stops errors but I may need to verify this is correct.
-        if data in self._all_data_entries:
-            self._all_data_entries.remove(data)
-        self.data_removed.emit(data)
-        if hasattr(data, 'title'):
-            self.removed_perspective.emit(data)
-        if isinstance_fix(data, TrackedPlot):
-            self.removed_plot.emit(data.plot_widget)
-    # TODO: Remove data on a list. So that we could remove a perspective, and
-    # data at the same time. So it doesn't matter that the perspective is
-    # associated with the data becuase they will both be removed.
+    # Internals
 
-    def _rejection_reason(self, perspective: Perspective, data: list[TrackedData]) -> str | None:
-        existing_associations = self.get_all_associations(perspective)
-        if not perspective.supports_multiple_data and len(existing_associations) + len(data) > 1:
-            return f"{perspective.title} doesn't support multiple data being sent to it."
-        for datum in data:
-            if not perspective.accepts(datum):
-                return f"{perspective.title} does not support this data."
-            if any(existing is datum for existing in existing_associations):
-                return f"This data has already been sent to {perspective.formatName}."
-        return None
+    def _assert_owning_thread(self):
+        assert threading.get_ident() == self._thread_id, (
+            "The data manager was modified from a thread other than the one that created it (the GUI thread). "
+            "Pass the results to the GUI thread first, e.g. through a Qt signal.")
 
-    def can_accept(self, perspective: Perspective, data: TrackedData | list[TrackedData]) -> bool:
-        """Whether all of the given data can be sent to the perspective in one go."""
-        if not isinstance(data, list):
-            data = [data]
-        data = _unique(data)
-        return len(data) > 0 and self._rejection_reason(perspective, data) is None
+    def _node(self, item: StoredItem) -> ItemNode:
+        node = self._nodes.get(id(item))
+        assert node is not None, f"{item!r} is not stored in the data manager."
+        return node
 
-    def check_perspective_can_accept_data(self, perspective: Perspective, data: TrackedData | list[TrackedData]):
-        """Raise a ValueError if the given data can't all be sent to the perspective in one go."""
-        if not isinstance(data, list):
-            data = [data]
-        reason = self._rejection_reason(perspective, data)
-        if reason is not None:
-            raise ValueError(reason)
-        # Checked only here, not in can_accept, so Send stays enabled and the user gets told why.
-        for datum in data:
-            reason = perspective.rejection_reason(datum)
-            if reason is not None:
-                raise ValueError(reason)
+    def _release(self, ref: Reference):
+        """Release ref for its holder. Releasing a top-level item's reference from the root removes the item entirely."""
+        self._assert_owning_thread()
+        if ref._downstream is self._root and self.is_stored(ref._upstream.item):
+            self.remove_items(ref._upstream.item)  # Releases ref along with the item's other references.
+            return
+        if ref._on_released is not None:
+            ref._on_released()
+        ref._downstream.release(ref)
 
-    # TODO: May want more rules to prevent associations being made twice.
-    def _validate_association(self, data_1: TrackedData, data_2: TrackedData):
-        if not (data_1 in self._all_data_entries and data_2 in self._all_data_entries):
-            raise ValueError('Both data_1, and data_2 need to be tracked in the data manager.')
-        if not any([isinstance_fix(data_1, x) and isinstance_fix(data_2, y) for x, y in valid_associations]):
-            # TODO: Clearer error message. .
-            raise ValueError('Invalid association.')
-        proposed_assoc = (data_1, data_2)
-        # We shouldn't have duplicate associations.
-        if any([assoc == proposed_assoc for assoc in self.associations]):
-            raise ValueError('An assocation of these types already exists.')
-        # Treat plots differently for perspectives.
-        if isinstance_fix(data_1, Perspective) and not isinstance_fix(data_2, TrackedPlot):
-            self.check_perspective_can_accept_data(data_1, data_2)
+    def _reference_released(self, ref: Reference):
+        """Called by a node once it has released ref."""
+        if ref._downstream is not self._root:  # The root's references end with their target, announced by item_removed.
+            _send(self.reference_removed, ref._downstream.item, target=ref._upstream.item, kind=type(ref))
 
-    def _apply_association(self, data_1: TrackedData, data_2: TrackedData):
-        self.associations.append((data_1, data_2))
-        self.new_association.emit(data_1, data_2)
+    def _unstore(self, node: ItemNode):
+        """Called by a node when its removal starts. Necessary to avoid multiple removals of the same node."""
+        del self._nodes[id(node.item)]
 
-    def make_association(self, data_1: TrackedData, data_2: TrackedData):
-        self._validate_association(data_1, data_2)
-        self._apply_association(data_1, data_2)
+    def _node_removed(self, node: ItemNode):
+        """Called by a node once it is removed and has released all references from and to it."""
+        _send(self.item_removed, node.item)
 
-    def send_to_perspective(self, perspective: Perspective, data: list[TrackedData]):
-        """Associate all of data with the perspective, or none of it. Everything
-        is validated before the first association is made, so a rejection never
-        leaves a partial send behind."""
-        unique = _unique(data)
-        self.check_perspective_can_accept_data(perspective, unique)
-        for datum in unique:
-            self._validate_association(perspective, datum)
-        for datum in unique:
-            self._apply_association(perspective, datum)
+    # Modification
 
-    def get_association_or_none(self, data: TrackedData) -> TrackedData | None:
-        for assoc in self.associations:
-            if data in assoc:
-                return assoc[0] if assoc[0] != data else assoc[1]
-        return None
+    def remove_items(self, *items: StoredItem):
+        """Remove items, along with the rest of what `would_remove` lists. Other holders lose their references to them,
+        and are sent `item_changed`."""
+        self._assert_owning_thread()
+        nodes = [self._node(item) for item in items]
+        removed: set[ItemNode] = set().union(*(node.would_remove() for node in nodes))
+        changed = {ref._downstream for node in removed for ref in node.dependents} - removed - {self._root}
+        for node in nodes:
+            node.remove()
+        for holder in changed:
+            self.notify_changed(holder.item)
 
-    def get_association(self, data: TrackedData) -> TrackedData:
-        association = self.get_association_or_none(data)
-        if association:
-            return association
-        else:
-            raise ValueError("Association not found")
+    def would_remove(self, *items: StoredItem) -> list[StoredItem]:
+        """What `remove_items(*items)` would remove. Nothing is changed."""
+        found: set[ItemNode] = set().union(*(self._node(item).would_remove() for item in items))
+        return [node.item for node in found]
 
-    def get_all_associations(self, data: TrackedData) -> list[TrackedData]:
-        return [assoc[0] if assoc[0] != data else assoc[1] for assoc in self.associations if data in assoc]
+    def add_reference[U: StoredItem](self, holder: StoredItem, target: U) -> Reference[U]:
+        """A new reference through which holder borrows target."""
+        return self._reference(holder, target, Reference)
 
-    def get_association_of_type(self, data: TrackedData, type: type[T]) -> T | None:
-        associations = self.get_all_associations(data)
-        for assoc in associations:
-            if isinstance_fix(assoc, type):
-                return assoc
-        return None
+    @overload
+    def register_item[U: StoredItem](self, owner: None, target: U) -> OwnedReference[U]:
+        """Store target as a top-level item, removed when the returned reference is released."""
+    @overload
+    def register_item[U: StoredItem](self, owner: StoredItem, target: U, *,
+                                     transfer_ownership: Literal[False] = False) -> OwnedReference[U]:
+        """Store target as a part of owner, removed with owner or when the returned reference is released."""
+    @overload
+    def register_item[U: StoredItem](self, owner: StoredItem, target: U, *,
+                                     transfer_ownership: Literal[True]) -> IndependentReference[U]:
+        """Hand target over to the data manager as a top-level item; owner keeps an unrequired reference to it."""
+    def register_item[U: StoredItem](self, owner: StoredItem | None, target: U, *,
+                                     transfer_ownership: bool = False) -> Reference[U]:
+        """Store target, a new object. The overloads describe the effect of owner and transfer_ownership."""
+        self._assert_owning_thread()
+        assert not self.is_stored(target), f"{target!r} is already stored in the data manager."
+        assert owner is not None or not transfer_ownership, "Without an owner, the data manager already owns target."
+        assert owner is None or self.is_stored(owner), f"{owner!r} is not stored in the data manager."
 
-    def register_trend(self, trend: Trend):
-        self.add_data(trend)
-        for datum in trend.data:
-            self.make_association(trend, datum)
+        target_node = self._nodes[id(target)] = ItemNode(self, target)
+
+        # owner keeps target as part of itself
+        if owner is not None and not transfer_ownership:
+            return self._reference(owner, target, OwnedReference)
+
+        root_ref = self._root.hold(target_node, OwnedReference)
+        _send(self.item_added, target)
+
+        # the data manager owns target: there is no owner, or owner hands target over.
+        if owner is None:
+            return root_ref
+
+        # reaching here implies transfer_ownership = True, so the producer wants to hand over ownership to root
+        # we return an IndependentReference so the GUI can track this special case
+        return self._reference(owner, target, IndependentReference)
+
+    def _reference(self, holder: StoredItem, target: StoredItem, kind: type[Reference]) -> Reference:
+        self._assert_owning_thread()
+        holder_node = self._node(holder)
+        target_node = self._node(target)
+        ref = holder_node.hold(target_node, kind)
+        _send(self.reference_added, holder, target=target, kind=kind)
+        return ref
+
+    def notify_changed(self, item: StoredItem):
+        """Send `item_changed` for item."""
+        self._assert_owning_thread()
+        _send(self.item_changed, item)
+
+    # Queries. These treat objects that aren't stored as having no references.
+
+    def is_stored(self, item: StoredItem) -> bool:
+        return id(item) in self._nodes
+
+    def references_of(self, holder: StoredItem, of_type: type[T] = StoredItem) -> list[T]:
+        """The objects of type of_type which holder references."""
+        node = self._nodes.get(id(holder))
+        if node is None:
+            return []
+        return [ref._upstream.item for ref in node.references if isinstance(ref._upstream.item, of_type)]
+
+    def owns(self, holder: StoredItem, target: StoredItem) -> bool:
+        """Whether target is owned by the holder."""
+        node = self._nodes.get(id(holder))
+        if node is None:
+            return False
+        return any(isinstance(ref, OwnedReference) and ref._upstream.item is target for ref in node.references)
+
+    def dependents_of(self, target: StoredItem, of_type: type[T] = StoredItem) -> list[T]:
+        """The objects of type of_type which reference target."""
+        node = self._nodes.get(id(target))
+        if node is None:
+            return []
+        return [ref._downstream.item for ref in node.dependents
+                if ref._downstream is not self._root and isinstance(ref._downstream.item, of_type)]
+
+    def all_dependents_of(self, target: StoredItem, of_type: type[T] = StoredItem) -> list[T]:
+        """The objects of type of_type which use target, directly or through other objects, each before the ones it uses."""
+        node = self._nodes.get(id(target))
+        if node is None:
+            return []
+        ordered: list[ItemNode] = []
+        visited: set[ItemNode] = set()
+
+        # requires non-cyclic reference graphs
+        def visit(node: ItemNode):
+            for ref in node.dependents:
+                holder = ref._downstream
+                if holder is not self._root and holder not in visited:
+                    visited.add(holder)
+                    visit(holder)
+                    ordered.append(holder)
+
+        visit(node)
+        return [node.item for node in ordered if isinstance(node.item, of_type)]
 
     @property
-    def default_new_trend_name(self) -> str:
-        trend_number = sum(isinstance_fix(obj, Trend) for obj in self._all_data_entries) + 1
-        return f"Trend #{trend_number}"
+    def all_items(self) -> list[StoredItem]:
+        """The top-level items, in the order they were stored."""
+        return [ref._upstream.item for ref in self._root.references]
 
-    @property
-    def all_data(self) -> list[TrackedData]:
-        return self._all_data_entries
-
-    @property
-    def all_perspectives(self) -> list[Perspective]:
-        # TODO: This is a dodgy way of checking for a perspective but isinstance
-        # doesn't work. Will need to look into this.
-        return [item for item in self._all_data_entries if hasattr(item, 'title')]
+    def items_of_type(self, item_type: type[T]) -> list[T]:
+        """The top-level items of type item_type."""
+        return [item for item in self.all_items if isinstance(item, item_type)]

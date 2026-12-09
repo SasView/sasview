@@ -1,5 +1,5 @@
 import logging
-from abc import ABC, abstractmethod
+from abc import ABCMeta, abstractmethod
 from collections.abc import Callable
 
 # This is ugly but necessary to avoid a cyclic dependency
@@ -7,45 +7,44 @@ from typing import TYPE_CHECKING, cast
 
 from PySide6.QtWidgets import QDialog, QWidget
 
-from sasdata.data import SasData, SasMeasurement
 from sasdata.dataset_types import DatasetType
 
-from sas.refactored_plotting.PlotModifiers import PlotModifier
-from sas.refactored_plotting.PlotWindow import PlotWindow
+from sas.data_items import PlotItem, SasDataItem
+from sas.data_references import ReferenceList
+from sas.stored_item import ItemCategory, StoredItem
 
 if TYPE_CHECKING:
     from sas.data_manager import NewDataManager as DataManager
-    from sas.data_manager import TrackedData, TrackedPlot
 
 # What a perspective can accept, written in one of two ways:
-#   - A DatasetType *instance*, e.g. one_dim: only SasData whose dataset_type is
-#     exactly that. Use this to accept some kinds of SasData but not others.
-#   - A class, e.g. SasData or Trend: any instance of that class.
-DataFormat = DatasetType | type
+#   - A DatasetType *instance*, e.g. one_dim: only SasDataItems whose data has exactly that dataset_type. Use this to
+#     accept some kinds of SasData but not others.
+#   - A StoredItem class, e.g. SasDataItem or TrendItem: any instance of that class.
+DataFormat = DatasetType | type[StoredItem]
 
 # Called with the datum once it has been sent to the perspective.
-DataHandler = Callable[["TrackedData"], None]
+DataHandler = Callable[[StoredItem], None]
 
 
-def matches_format(datum: "TrackedData", data_format: DataFormat) -> bool:
+def matches_format(datum: StoredItem, data_format: DataFormat) -> bool:
     """Whether datum is of the given data format (see DataFormat)."""
     if isinstance(data_format, DatasetType):
-        # The format is a dataset type like one_dim, so only SasData can match,
-        # and only if it is that type of dataset.
-        return isinstance(datum, SasData) and datum.dataset_type == data_format
-    # Otherwise the format is a class, so any instance of it (or of a subclass) matches.
+        return isinstance(datum, SasDataItem) and datum.sas_data.dataset_type == data_format
     return isinstance(datum, data_format)
 
-# TODO: None of these classes belong in here. This is a temporary location of
-# them so I can sketch out what they should look like.
 
-# NOTE: The main difference in this class is that it takes in SasData objects
-# rather than QT Oobjects.
-class Perspective(QDialog):
+# TODO: This can be removed entirely once the Perspectives are split into data/Qt components
+class _PerspectiveMeta(ABCMeta, type(QDialog)):
+    """The metaclass of `Perspective`, which is both a Qt class and a `StoredItem`."""
+
+
+class Perspective(QDialog, StoredItem, metaclass=_PerspectiveMeta):
     def __init__(self, data_manager: "DataManager", parent : QWidget | None) -> None:
         super().__init__(parent)
         self._data_manager = data_manager
-        self.perspective_number: int = -1 # This gets reassigned by the data manager.
+        self.perspective_number: int = -1 # Assigned by number_perspective.
+        self._data_references: ReferenceList[StoredItem] = ReferenceList()
+        self._plot_references: ReferenceList[PlotItem] = ReferenceList()
         self.finished.connect(self.onDone)
 
     @property
@@ -65,31 +64,20 @@ class Perspective(QDialog):
         with the handler that is called when data of that format is sent to it.
         The first matching entry wins."""
 
-    def handler_for(self, datum: "TrackedData") -> DataHandler | None:
+    def handler_for(self, datum: StoredItem) -> DataHandler | None:
         for data_format, handler in self.accepted_data:
             if matches_format(datum, data_format):
                 return handler
         return None
 
-    def accepts(self, datum: "TrackedData") -> bool:
+    def accepts(self, datum: StoredItem) -> bool:
         return self.handler_for(datum) is not None
 
-    def rejection_reason(self, datum: "TrackedData") -> str | None:
+    def rejection_reason(self, datum: StoredItem) -> str | None:
         """Why this datum can't be used even though its format is accepted, or
         None if it can. Unlike accepts(), this is only checked when data is
         actually sent, so Send stays enabled and the user is told the reason."""
         return None
-
-    def receive(self, datum: "TrackedData"):
-        """Called once data has been associated with this perspective."""
-        # Plots are output the perspective attaches to itself, not data sent to
-        # it, so there is nothing to handle (the data manager also exempts them).
-        if isinstance(datum, TrackedPlot):
-            return
-        handler = self.handler_for(datum)
-        if handler is None:
-            raise ValueError(f"{self.title} does not accept {datum}.")
-        handler(datum)
 
     @property
     @abstractmethod
@@ -98,57 +86,101 @@ class Perspective(QDialog):
         needs to be removed before it can be sent."""
 
     @property
-    def formatName(self) -> str:
+    def display_name(self) -> str:
         return f"{self.title} #{self.perspective_number}"
 
-    @abstractmethod
-    def setData(self, data_item: list[SasData], is_batch: bool=False):
-        pass
-
-    # TODO: For this to work, there needs to be some way of identifying the
-    # data. This could be done by the name but this may not be ideal.
-    # Alternatively, SasData objects could be made hashable, and since SasData
-    # objects should be immutable, this should suffice.
-    @abstractmethod
-    def removeData(self, data: SasData | list[SasData]):
-        raise NotImplementedError(f"Remove data not implemented in {self.name}")
-
     @property
-    def allowBatch(self) -> bool:
-        return False
-
-    @property
-    def allowSwap(self) -> bool:
-        return False
+    def category(self) -> ItemCategory:
+        return ItemCategory.PERSPECTIVE
 
     def onDone(self):
-        self._data_manager.remove_data(self)
+        self._data_manager.remove_items(self)
         logging.info(f'Perspective {self.title} done.')
 
-    @property
-    def associatedData(self) -> list["TrackedData"]:
-        """Only returns data which this perspective accepts (see `accepted_data`)."""
-        return [data for data in self._data_manager.get_all_associations(self) if self.accepts(data)]
+    def _rejection_reason(self, data: list[StoredItem]) -> str | None:
+        existing = self.associatedData
+        if not self.supports_multiple_data and len(existing) + len(data) > 1:
+            return f"{self.title} doesn't support multiple data being sent to it."
+        for datum in data:
+            if not self._data_manager.is_stored(datum):
+                return "This data is no longer loaded."
+            if not self.accepts(datum):
+                return f"{self.title} does not support this data."
+            if any(existing_datum is datum for existing_datum in existing):
+                return f"This data has already been sent to {self.display_name}."
+        return None
 
-    def _singleAssociatedItemOfType(self, expected_type: type) -> "TrackedData | None":
-        if [data_format for data_format, _ in self.accepted_data] != [expected_type] or self.supports_multiple_data:
-            raise ValueError(f"This property can only be used if the perspective only accepts one {expected_type.__name__} object.")
+    def can_accept(self, data: StoredItem | list[StoredItem]) -> bool:
+        """Whether all of the given data can be sent to this perspective in one go."""
+        if not isinstance(data, list):
+            data = [data]
+        data = list(set(data))  # The same datum can be selected twice, e.g. at the top level and under a trend.
+        return len(data) > 0 and self._rejection_reason(data) is None
+
+    def check_can_accept(self, data: StoredItem | list[StoredItem]):
+        """Raise a ValueError if the given data can't all be sent to this
+        perspective in one go."""
+        if not isinstance(data, list):
+            data = [data]
+        reason = self._rejection_reason(list(set(data)))
+        if reason is not None:
+            raise ValueError(reason)
+        # Checked only here, not in can_accept, so Send stays enabled and the user gets told why.
+        for datum in data:
+            reason = self.rejection_reason(datum)
+            if reason is not None:
+                raise ValueError(reason)
+
+    def accept_data(self, data: StoredItem | list[StoredItem]):
+        """Send all of the given data to this perspective, or none of it. Raises
+        a ValueError if it can't all be accepted (see `check_can_accept`), before
+        anything is sent. Each datum is then passed to its handler (see
+        `accepted_data`)."""
+        if not isinstance(data, list):
+            data = [data]
+        data = list(set(data))
+        self.check_can_accept(data)
+        for datum in data:
+            self._data_references.append(self._data_manager.add_reference(self, datum))
+        for datum in data:
+            handler = self.handler_for(datum)
+            assert handler is not None, "check_can_accept only lets accepted data through"
+            handler(datum)
+        # What this perspective accepts has changed, now that the references are stored.
+        self._data_manager.notify_changed(self)
+
+    def addPlot(self, plot: PlotItem):
+        """Show a new plot as one of this perspective's plots. The plot belongs
+        to the perspective, so it is removed (and its window closed) along with
+        the perspective, or by `clearPlots`. It must not be stored yet; fill in
+        its references after adding it."""
+        self._plot_references.append(self._data_manager.register_item(self, plot))
+
+    def clearPlots(self):
+        """Stop showing this perspective's plots, e.g. before replacing them
+        with new results."""
+        self._plot_references.clear()
+
+    @property
+    def associatedData(self) -> list[StoredItem]:
+        """The data sent to this perspective."""
+        return self._data_references.targets
+
+    def _singleAssociatedItemOfType(self, expected_type: type[StoredItem]) -> StoredItem | None:
+        formats = [data_format for data_format, _ in self.accepted_data]
+        assert formats == [expected_type] and not self.supports_multiple_data, \
+            f"This property can only be used if the perspective only accepts one {expected_type.__name__} object."
         if len(self.associatedData) == 0:
             return None
         return self.associatedData[0]
 
     @property
-    def associatedSasData(self) -> SasData | None:
-        return cast(SasData | None, self._singleAssociatedItemOfType(SasData))
+    def associatedDataItem(self) -> SasDataItem | None:
+        return cast(SasDataItem | None, self._singleAssociatedItemOfType(SasDataItem))
 
     @property
-    def associatedSasMeasurement(self) -> SasMeasurement | None:
-        return cast(SasMeasurement | None, self._singleAssociatedItemOfType(SasMeasurement))
-
-    @property
-    def associatedPlots(self) -> list["TrackedPlot"]:
-        return [data for data in self._data_manager.get_all_associations(self)
-                if isinstance(data, TrackedPlot)]
+    def associatedPlots(self) -> list[PlotItem]:
+        return self._plot_references.targets
 
 class Theory:
     # TODO: Need to put stuff here that is unique to Theory. Right now, looking
@@ -157,70 +189,13 @@ class Theory:
     pass
 
 
-class FitModelParameters(ABC):
-    pass
-
-class TrackedFit:
-    _data_manager: "DataManager"
-    model_parameters: FitModelParameters
-    fit: SasMeasurement
-
-    @property
-    def data_being_fitted(self) -> SasData | None:
-        return self._data_manager.get_association_of_type(self, SasData)
-
-    @property
-    def formatName(self) -> str:
-        if self.data_being_fitted:
-            return f"Fit of {self.data_being_fitted.name}"
-        else:
-            # TODO: Could potentially return a more elaborate name of what the
-            # theory object is about.
-            return "Theory"
-
-    def __init__(self, data_manager: "DataManager", model_parameters: FitModelParameters, fit_data: SasMeasurement):
-        self._data_manager = data_manager
-        self.model_parameters = model_parameters
-        self.fit = fit_data
-
-
-class TrackedPlot:
-    _data_manager: "DataManager"
-    plot_widget: PlotWindow | None
-
-    def __init__(self, data_manager: "DataManager"):
-        self._data_manager = data_manager
-        self.plot_widget = None
-
-
-    @property
-    def to_plot(self) -> SasMeasurement | None:
-        return self._data_manager.get_association_of_type(self, SasMeasurement)
-
-    @property
-    def fit(self) -> TrackedFit | None:
-        return self._data_manager.get_association_of_type(self, TrackedFit)
-
-    @property
-    def modifiers(self) -> list[PlotModifier]:
-        return [assoc for assoc in self._data_manager.get_all_associations(self) if isinstance(assoc, PlotModifier)]
-
-    @property
-    def formatName(self) -> str:
-        if self.to_plot:
-            return f"Plot of {self.to_plot.name}"
-        else:
-            return "Empty Plot"
-
-    def update_plot(self):
-        # TODO: Check the old window, and remove it if necessary.
-        if self.to_plot:
-            new_plot_widget = PlotWindow(self)
-            if self.plot_widget:
-                self._data_manager.replace_plot.emit(self.plot_widget, new_plot_widget)
-            else:
-                self._data_manager.new_plot.emit(new_plot_widget)
-            self.plot_widget = new_plot_widget
-
-
-
+def number_perspective(to_number: Perspective, existing: list[Perspective]):
+    """Give to_number the lowest number not used by an existing perspective of
+    the same kind. Must be called before the perspective is added to the data
+    manager, as its name depends on the number."""
+    number = 1
+    # TODO: Comparing titles might not be the best way to do this.
+    relevant_perspective_numbers = [p.perspective_number for p in existing if p.title == to_number.title]
+    while number in relevant_perspective_numbers:
+        number += 1
+    to_number.perspective_number = number

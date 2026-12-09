@@ -15,21 +15,20 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sasdata.data import SasData
 from sasdata.data_io.importer import Importer
 from sasdata.data_io.importers import AsciiImporter
 
 from sas.ascii_dialog.dialog import AsciiDialog
 from sas.data_explorer_drop_hint import DropHint
-from sas.data_explorer_error_message import DataExplorerRemoveMessage
 from sas.data_explorer_filter_button import DataExplorerFilterButton
 from sas.data_explorer_tree import DataExplorerTree
+from sas.data_items import PlotItem, SasDataItem
 from sas.data_manager import NewDataManager as DataManager
-from sas.data_manager import isinstance_fix
 from sas.dummy_perspective import DummyPerspective
 from sas.qtgui.Perspectives.Inversion.InversionWidget import InversionWidget
 from sas.qtgui.Utilities.MuMag.MuMag import MuMag
-from sas.refactored import Perspective, TrackedPlot
+from sas.refactored import Perspective, number_perspective
+from sas.stored_item import StoredItem
 
 # TODO: Eventually, the values (should) never be None.
 # FIXME: Linter is complaining about DummyPew
@@ -112,10 +111,12 @@ class NewDataExplorer(QWidget):
         # Perspectives in order of most recent use; the last one is where Send
         # goes. Kept as a list so closing the target falls back to the previous one.
         self._recent_perspectives: list[Perspective] = []
-        self._data_manager.new_perspective.connect(self.setTargetPerspective)
-        self._data_manager.new_data.connect(self.refreshSendState)
-        self._data_manager.data_removed.connect(self.onDataRemoved)
-        self._data_manager.new_association.connect(self.refreshSendState)
+        # Connected after the tree's own callbacks, so the tree is up to date when the Send state is refreshed.
+        self._data_manager.item_added.connect(self.onItemAdded)
+        self._data_manager.item_removed.connect(self.onItemRemoved)
+        self._data_manager.reference_added.connect(self.onItemsChanged)
+        self._data_manager.reference_removed.connect(self.onItemsChanged)
+        self._data_manager.item_changed.connect(self.onItemsChanged)
         self.tree_view.itemSelectionChanged.connect(self.onSelectionChanged)
 
         self.layout.addLayout(self.add_data_row)
@@ -139,7 +140,8 @@ class NewDataExplorer(QWidget):
             return
         # TODO: Placeholder
         new_perspective_dialog = perspectives[to_add](self._data_manager)
-        self._data_manager.add_data(new_perspective_dialog)
+        number_perspective(new_perspective_dialog, self._data_manager.items_of_type(Perspective))
+        self._data_manager.register_item(None, new_perspective_dialog)
         logging.info(to_add)
         self.add_perspective_button.setCurrentIndex(0)
 
@@ -153,17 +155,26 @@ class NewDataExplorer(QWidget):
         self._recent_perspectives.append(perspective)
         self.refreshSendState()
 
-    @Slot(object)
-    def onDataRemoved(self, datum):
-        # Only perspectives can be Send targets, but any removal can change the Send state.
-        if isinstance_fix(datum, Perspective):
-            self._recent_perspectives = [p for p in self._recent_perspectives if p is not datum]
+    def onItemAdded(self, item: object):
+        if isinstance(item, Perspective):
+            self.setTargetPerspective(item)
+        else:
+            self.refreshSendState()
+
+    def onItemsChanged(self, item: object, **kwargs: object):
+        # (Un)referencing items or changing them can change what may be sent.
+        self.refreshSendState()
+
+    def onItemRemoved(self, item: object):
+        # Only perspectives can be Send targets.
+        if isinstance(item, Perspective):
+            self._recent_perspectives = [p for p in self._recent_perspectives if p is not item]
         self.refreshSendState()
 
     @Slot()
     def onSelectionChanged(self):
-        selected = self.tree_view.currentTrackedData
-        if len(selected) == 1 and isinstance_fix(selected[0], Perspective):
+        selected = self.tree_view.currentStoredItems
+        if len(selected) == 1 and isinstance(selected[0], Perspective):
             self.setTargetPerspective(selected[0])
         else:
             self.refreshSendState()
@@ -176,41 +187,52 @@ class NewDataExplorer(QWidget):
             self.send_button.setEnabled(False)
             self.send_button.setToolTip("Open a perspective to send data to it")
             return
-        self.send_button.setToolTip(f"Send the selected data to {target.formatName}")
+        self.send_button.setToolTip(f"Send the selected data to {target.display_name}")
         # Mixed selections are rejected outright: everything selected must be accepted.
-        self.send_button.setEnabled(self._data_manager.can_accept(target, self.tree_view.currentTrackedData))
+        self.send_button.setEnabled(target.can_accept(self.tree_view.currentStoredItems))
 
     @Slot()
     def onSend(self):
         target = self.targetPerspective
         if target is None:
             return
-        self.tree_view.sendToPerspective(target, self.tree_view.currentTrackedData)
+        self.tree_view.sendToPerspective(target, self.tree_view.currentStoredItems)
 
     @Slot()
     def onRemove(self):
-        items_to_remove = self.tree_view.currentTrackedData
-        errors: list[ValueError] = []
-        for item in items_to_remove:
-            # We need to try to remove this from the data manager because there is a
-            # chance that operation may fail if we violate one of the association
-            # rules.
-            try:
-                self._data_manager.remove_data(item)
-            except ValueError as err:
-                errors.append(err)
-        if len(errors) > 0:
-            box = DataExplorerRemoveMessage(self, errors)
-            box.show()
+        """Remove the selected items. Whatever can't do without them is removed
+        too, after the user confirms it, so nothing is left using removed data."""
+        selected: list[StoredItem] = []
+        for datum in self.tree_view.currentStoredItems:
+            if not any(datum is seen for seen in selected):
+                selected.append(datum)
+        if not selected:
+            return
+        affected = [datum for datum in self._data_manager.would_remove(*selected)
+                    if not any(datum is seen for seen in selected)]
+        if affected and not self.confirmRemoval(affected):
+            return
+        self._data_manager.remove_items(*selected)
+
+    def confirmRemoval(self, affected: list[StoredItem]) -> bool:
+        """Ask whether to go ahead, given that the affected items will be removed
+        along with the selection."""
+        names = "\n".join(f"• {datum.display_name}" for datum in affected)
+        box = QMessageBox(QMessageBox.Icon.Warning, "Remove Data",
+                          f"These need the selected items, and will be removed too:\n\n{names}", parent=self)
+        remove = box.addButton("Remove All", QMessageBox.ButtonRole.DestructiveRole)
+        box.setDefaultButton(box.addButton(QMessageBox.StandardButton.Cancel))
+        box.exec()
+        return box.clickedButton() is remove
 
     @Slot()
     def onPlot(self):
-        to_plot = self.tree_view.currentTrackedDatum
-        if isinstance(to_plot, SasData):
-            plot_object = TrackedPlot(self._data_manager)
-            self._data_manager.add_data(plot_object)
-            self._data_manager.make_association(plot_object, to_plot)
-            plot_object.update_plot()
+        to_plot = self.tree_view.currentStoredItem
+        if isinstance(to_plot, SasDataItem):
+            plot_object = PlotItem()
+            self._data_manager.register_item(None, plot_object)
+            plot_object.data = self._data_manager.add_reference(plot_object, to_plot)
+            self._data_manager.notify_changed(plot_object)
         else:
             QMessageBox.critical(
                 self, "Plotting Error", "The selected item is not a data object. Only data objects can be plotted."
@@ -238,7 +260,7 @@ class NewDataExplorer(QWidget):
         clean_paths = self._get_files_from_directories(paths)
         measurements, failures = Importer().import_data(clean_paths)
         for measurement in measurements:
-            self._data_manager.add_data(measurement)
+            self._data_manager.register_item(None, SasDataItem(measurement))
 
         if failures:
             message = "The following files could not be loaded:"
@@ -318,4 +340,4 @@ class NewDataExplorer(QWidget):
                 logging.error(err)
                 loaded = {}
             for datum in loaded.values():
-                self._data_manager.add_data(datum)
+                self._data_manager.register_item(None, SasDataItem(datum))
