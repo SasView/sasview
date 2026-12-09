@@ -1,12 +1,14 @@
-from typing import cast, TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
+
+from PySide6.QtWidgets import QWidget
+
+from sasdata.data import SasMeasurement
+from sasdata.dataset_types import two_dim
 from sasmodels.core import load_model_info
+
 from sas.qtgui.MainWindow.CategoryManager import Categories
 from sas.qtgui.Perspectives.Fitting.NewFittingModel import NewFittingModel
-from sasmodels.sasview_model import SasviewModel
-from sasdata.dataset_types import two_dim
 from sas.qtgui.Perspectives.Fitting.UI.FittingWidgetUI import Ui_FittingWidgetUI
-from sasdata.data import SasMeasurement
-from PySide6.QtWidgets import QWidget
 
 if TYPE_CHECKING:
     from sas.qtgui.Perspectives.Fitting.FittingPerspective import FittingWindow

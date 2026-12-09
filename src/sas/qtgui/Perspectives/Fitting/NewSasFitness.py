@@ -1,9 +1,10 @@
-from sasmodels.direct_model import call_kernel
-from bumps.parameter import Parameter
-from sasmodels.kernel import Kernel
-from sasdata.data import SasMeasurement
 import numpy as np
 import numpy.typing as npt
+from bumps.parameter import Parameter
+
+from sasdata.data import SasMeasurement
+from sasmodels.direct_model import call_kernel
+from sasmodels.kernel import Kernel
 
 
 class NewSasFitness:
