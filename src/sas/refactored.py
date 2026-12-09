@@ -1,3 +1,6 @@
+from sasmodels.modelinfo import ModelInfo
+from bumps.parameter import Parameter
+from dataclasses import dataclass
 import logging
 from abc import ABCMeta, abstractmethod
 from collections.abc import Callable
@@ -188,6 +191,14 @@ class Theory:
     # nothing else special.
     pass
 
+
+class FitModelParameters(ABC):
+    pass
+
+@dataclass(frozen=True)
+class FittingPerspectiveModelParameters(FitModelParameters):
+    model_info: ModelInfo
+    params: list[Parameter]
 
 def number_perspective(to_number: Perspective, existing: list[Perspective]):
     """Give to_number the lowest number not used by an existing perspective of
