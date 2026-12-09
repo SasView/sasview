@@ -1,12 +1,16 @@
 import logging
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 
 # This is ugly but necessary to avoid a cyclic dependency
 from typing import TYPE_CHECKING, cast
 
+from bumps.parameter import Parameter
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QDialog, QWidget
 
 from sasdata.data import SasData, SasMeasurement
+from sasmodels.modelinfo import ModelInfo
 
 from sas.refactored_plotting.PlotModifiers import PlotModifier
 from sas.refactored_plotting.PlotWindow import PlotWindow
@@ -21,11 +25,14 @@ if TYPE_CHECKING:
 # NOTE: The main difference in this class is that it takes in SasData objects
 # rather than QT Oobjects.
 class Perspective(QDialog):
+    showPlotsEvent = Signal()
+
     def __init__(self, data_manager: "DataManager", parent : QWidget | None) -> None:
         super().__init__(parent)
         self._data_manager = data_manager
         self.perspective_number: int = -1 # This gets reassigned by the data manager.
         self.finished.connect(self.onDone)
+        self.showPlotsEvent.connect(self.showPlots)
 
     @property
     @abstractmethod
@@ -113,6 +120,10 @@ class Perspective(QDialog):
         return [data for data in self._data_manager.get_all_associations(self)
                 if isinstance(data, TrackedPlot)]
 
+    def showPlots(self):
+        for plot in self.associatedPlots:
+            plot.update_plot()
+
 class Theory:
     # TODO: Need to put stuff here that is unique to Theory. Right now, looking
     # at the current SasView codebase, it seems they are all just Data1Ds with
@@ -122,6 +133,11 @@ class Theory:
 
 class FitModelParameters(ABC):
     pass
+
+@dataclass(frozen=True)
+class FittingPerspectiveModelParameters(FitModelParameters):
+    model_info: ModelInfo
+    params: list[Parameter]
 
 class TrackedFit:
     _data_manager: "DataManager"

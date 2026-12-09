@@ -8,11 +8,11 @@ from sasdata.data import SasMeasurement
 
 from sas.data_manager import NewDataManager, TrackedData
 from sas.qtgui.Perspectives.Fitting.FittingOptions import FittingOptions
-from sas.qtgui.Perspectives.Fitting.FittingWidget import FittingWidget
 from sas.qtgui.Perspectives.Fitting.GPUOptions import GPUOptions
+from sas.qtgui.Perspectives.Fitting.NewFittingWidget import NewFittingWidget
 from sas.qtgui.Perspectives.UndoRedo import UndoStack
 from sas.qtgui.Utilities.Reports.reportdata import ReportData
-from sas.refactored import Perspective
+from sas.refactored import Perspective, TrackedFit, TrackedPlot
 from sas.system.config import config
 
 
@@ -21,7 +21,7 @@ class FittingWindow(Perspective):
     """
     fittingStartedSignal = QtCore.Signal()
     fittingStoppedSignal = QtCore.Signal()
-    _fitWidget: FittingWidget
+    _fitWidget: NewFittingWidget
     _parent: QWidget | None
 
     def __init__(self, data_manager: NewDataManager,  parent: QWidget | None = None):
@@ -31,7 +31,7 @@ class FittingWindow(Perspective):
         # Initialize fitting widget.
         self._parent = parent
         self.layout = QVBoxLayout(self)
-        self._fitWidget = FittingWidget(self._parent)
+        self._fitWidget = NewFittingWidget(self, self._parent)
         self.layout.addWidget(self._fitWidget)
 
         # Deal with signals
@@ -72,20 +72,28 @@ class FittingWindow(Perspective):
 
     @override
     def newData(self):
-        # TODO: This print statement is here for testing purposes only. Its only
-        # here because Fitting can't handle SasMeasurement objects yet. It'll be
-        # removed later once this functionality is restored.
-        print("Placeholder - data sent")
         self.reinitFitWidget()
 
     def reinitFitWidget(self):
-        new_widget = FittingWidget(self._parent, self.associatedSasMeasurement)
+        new_widget = NewFittingWidget(self, self._parent, self.associatedSasMeasurement)
         # TODO: We might want to warn the user if they've modified some of the
         # parameters in the widget, as these will all be removed.
         self.layout.replaceWidget(self._fitWidget, new_widget)
         self._fitWidget.hide()
         self._fitWidget.deleteLater()
         self._fitWidget = new_widget
+
+    def onNewFit(self, fit_data: SasMeasurement):
+        # TODO: Make model parameters contain data about the fit.
+        tracked_fit = TrackedFit(self._data_manager, self._fitWidget.fitting_model.model_params, fit_data)
+        self._data_manager.add_data(tracked_fit)
+        plot = TrackedPlot(self._data_manager)
+        self._data_manager.add_data(plot)
+        self._data_manager.make_association(plot, self.associatedSasMeasurement)
+        self._data_manager.make_association(plot, tracked_fit)
+        self._data_manager.make_association(self, plot)
+        self._data_manager.make_association(tracked_fit, self.associatedSasMeasurement)
+        self.showPlotsEvent.emit()
 
     def updateWindowTitle(self):
         """

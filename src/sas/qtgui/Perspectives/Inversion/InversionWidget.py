@@ -100,7 +100,6 @@ class InversionWidget(Perspective, Ui_PrInversion):
     batchCalculationOutput = Signal(object)
     estimationComplete = Signal()
     changeBackgroundMode = Signal()
-    showPlotsEvent = Signal()
 
     def __init__(self, data_manager: NewDataManager, parent: QWidget | None = None):
         super().__init__(data_manager, parent)
@@ -356,10 +355,6 @@ class InversionWidget(Perspective, Ui_PrInversion):
         self._data_manager.make_association(self, plot)
         self._data_manager.make_association(tracked_fit, self.associatedSasMeasurement)
         self.showPlotsEvent.emit()
-
-    def showPlots(self):
-        for plot in self.associatedPlots:
-            plot.update_plot()
 
     def updateMinQ(self, new_q_min: float):
         calculator = self.currentResult.calculator
