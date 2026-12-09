@@ -15,6 +15,10 @@ from sas.refactored_plotting.PlotKinds import PlotError, PlotKind, plot_kind
 
 # Coordinates closer than this fraction of the range of their axis are taken to be the same row or column.
 RELATIVE_TOLERANCE = 1e-6
+# How many points there are in a cell of a binned image, on average. With one, as in the non-refactored SasView,
+# about a third of the cells of uniformly scattered points get no point and have to be interpolated. With four, about
+# one in fifty does.
+POINTS_PER_CELL = 4
 
 
 @dataclass(frozen=True)
@@ -173,15 +177,17 @@ def _bin_edges(values: np.ndarray, count: int) -> np.ndarray | None:
 
 
 def _binned(x: np.ndarray, y: np.ndarray, z: np.ndarray) -> Image2D:
-    """The image for points that aren't on a grid: the mean of the points in each cell of a roughly square grid, with
-    the cells that no point fell into filled from their neighbours.
+    """The image for points that aren't on a grid: the mean of the points in each cell of a roughly square grid of
+    about POINTS_PER_CELL points per cell, with the cells that no point fell into filled from their neighbours.
 
-    This is how the non-refactored SasView draws such data (PlotUtilities.build_matrix), except that an invalid
-    intensity is left out of the mean of its cell and the fill doesn't wrap around the edges of the image.
+    This is how the non-refactored SasView draws such data (PlotUtilities.build_matrix), except that its grid has about
+    one point per cell, an invalid intensity is left out of the mean of its cell and the fill doesn't wrap around the
+    edges of the image.
     """
-    ny = int(np.sqrt(z.size))
-    nx = z.size // ny
-    x_edges, y_edges = _complete_edges(_bin_edges(x, nx), _bin_edges(y, ny), x[0], y[0])
+    cells = z.size // POINTS_PER_CELL
+    ny = max(int(np.sqrt(cells)), 1)
+    nx = max(cells // ny, 1)
+    x_edges, y_edges = _complete_edges(_bin_edges(x, nx + 1), _bin_edges(y, ny + 1), x[0], y[0])
 
     def per_cell(weights: np.ndarray | None) -> np.ndarray:
         return np.histogram2d(y, x, bins=(y_edges, x_edges), weights=weights)[0]

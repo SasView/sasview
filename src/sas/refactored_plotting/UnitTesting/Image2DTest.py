@@ -113,17 +113,18 @@ class ProductGridDetectionTest:
         rng = np.random.default_rng(2)
         image = to_image(measurement_2d(rng.uniform(size=40_000), rng.uniform(size=40_000), np.ones(40_000)))
         assert image.source == "binned"
-        assert image.z.shape == (199, 199)
+        # about POINTS_PER_CELL points per cell
+        assert image.z.shape == (100, 100)
 
 
 class BinningTest:
     def test_mean_of_the_valid_points_in_each_cell(self):
-        # Nine points give 2 x 2 cells, split at 0.5.
-        points = [
+        # Nine points, each given twice, give 2 x 2 cells, split at 0.5.
+        points = 2 * [
             # (Qx, Qy, I)
             (0.0, 0.0, 1.0), (0.1, 0.1, 3.0),  # two points: their mean
             (1.0, 0.0, NAN), (0.9, 0.1, 5.0),  # an invalid point doesn't spoil the valid one
-            (0.0, 1.0, NAN),  # only an invalid point: measured, so masked and not filled
+            (0.0, 1.0, NAN),  # only invalid points: measured, so masked and not filled
             (1.0, 1.0, 7.0), (0.9, 0.9, 9.0), (0.8, 1.0, 7.0), (1.0, 0.8, 9.0),
         ]
         image = to_image(measurement_2d(*np.array(points).T))
@@ -134,10 +135,10 @@ class BinningTest:
         assert not image.filled.any()
 
     def test_cell_without_points_is_filled_from_its_neighbours(self):
-        # Sixteen points give 3 x 3 cells. Every cell but the middle one gets two points, whose mean is `value`.
+        # Forty points give 3 x 3 cells. Every cell but the middle one gets five points, whose mean is `value`.
         points = []
         for value, (qx, qy) in enumerate([(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 1), (1, 1)]):
-            points += [(qx, qy, value - 1.0), (qx, qy, value + 1.0)]
+            points += [(qx, qy, value + offset) for offset in (-2.0, -1.0, 0.0, 1.0, 2.0)]
         image = to_image(measurement_2d(*np.array(points).T))
         assert_values(image, [[0.0, 1.0, 2.0], [3.0, 3.5, 4.0], [5.0, 6.0, 7.0]])
         expected_filled = np.zeros((3, 3), dtype=bool)
@@ -238,5 +239,5 @@ class ExampleFilesTest:
 
     def test_points_off_a_grid(self):
         image = to_image(example_2d("SILIC010_noheader_3col.DAT"))
-        assert image.source == "binned" and image.z.shape == (127, 127)
+        assert image.source == "binned" and image.z.shape == (64, 64)
         assert image.z.count() > 0

@@ -1,6 +1,9 @@
 """Tests for drawing plots and for the plot modifiers. Every figure is really drawn, since some problems with colour
 scales only show up then."""
 
+import logging
+import warnings
+
 import numpy as np
 import pytest
 from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -142,7 +145,17 @@ class ImageRendererTest:
     def test_binned_image_says_so(self):
         _, context = draw(example_2d("SILIC010_noheader_3col.DAT"))
         note, = (text.get_text() for text in context.axes.texts)
-        assert note.startswith("binned for display, 127 × 127")
+        assert note.startswith("binned for display, 64 × 64")
+
+    def test_fit_of_an_image_is_left_out_and_logged(self, caplog):
+        image = measurement_2d(QX, QY, np.ones((3, 2)))
+        with caplog.at_level(logging.INFO, logger="sas.refactored_plotting.Renderers"):
+            draw(image)
+            assert caplog.records == []
+            figure, context = draw(image, FakeFit(measurement_2d(QX, QY, np.ones((3, 2)), name="fit")))
+        message, = (record.getMessage() for record in caplog.records)
+        assert message.startswith("image: the fit isn't shown")
+        assert len(context.mappables) == 1
 
     def test_image_on_a_grid_has_no_note(self):
         _, context = draw_image(np.ones((3, 2)))
@@ -163,7 +176,7 @@ class ImageRendererTest:
     def test_readout_of_a_binned_image(self):
         points = []
         for value, (qx, qy) in enumerate([(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 1), (1, 1)]):
-            points += [(qx, qy, value + 1.0), (qx, qy, value + 3.0)]
+            points += [(qx, qy, value + offset) for offset in (0.0, 1.0, 2.0, 3.0, 4.0)]
         _, context = draw(measurement_2d(*np.array(points).T))
         readout = context.axes.format_coord
         assert readout(0.0, 0.0).endswith("I=2 cm^-1 (bin mean)")
@@ -238,6 +251,44 @@ class LineRendererTest:
         data_line, fit_line = context.lines
         np.testing.assert_array_equal(fit_line.get_ydata(), [9.0, 5.5, 1.5])
         assert fit_line.get_linestyle() == "-"
+
+    @pytest.mark.parametrize("q, intensity, x_scale, y_scale", [
+        ([0.1, 0.2, 0.3], [-1.0, 0.0, -3.0], "log", "linear"),
+        ([-0.3, -0.2, 0.0], [10.0, 5.0, 1.0], "linear", "log"),
+        ([-0.3, 0.0, -0.1], [0.0, -1.0, NAN], "linear", "linear"),
+        # one positive value is enough for a log scale
+        ([-0.1, 0.0, 0.1], [-1.0, 0.0, 2.0], "log", "log"),
+        # but not a positive value of a point that can't be drawn
+        ([0.1, -0.2, 0.3], [NAN, 1.0, NAN], "linear", "log"),
+    ])
+    def test_axis_without_positive_values_is_linear(self, q, intensity, x_scale, y_scale):
+        with warnings.catch_warnings():
+            # matplotlib warns about a log scale that has nothing to show
+            warnings.simplefilter("error")
+            figure, _ = draw(measurement_1d(q, intensity))
+        axes, = figure.axes
+        assert axes.get_xscale() == x_scale and axes.get_yscale() == y_scale
+        assert (LINEAR_FALLBACK in axes.get_xlabel()) == (x_scale == "linear")
+        assert (LINEAR_FALLBACK in axes.get_ylabel()) == (y_scale == "linear")
+        assert "Q" in axes.get_xlabel() and "Intensity" in axes.get_ylabel()
+
+    def test_log_scales_have_no_note(self):
+        figure, _ = draw(self.DATA)
+        axes, = figure.axes
+        assert LINEAR_FALLBACK not in axes.get_xlabel() and LINEAR_FALLBACK not in axes.get_ylabel()
+
+    @pytest.mark.parametrize("q, intensity", [
+        ([0.1, 0.2], [NAN, NAN]),
+        ([NAN, NAN], [1.0, 2.0]),
+    ])
+    def test_line_without_values(self, q, intensity):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            figure, context = draw(measurement_1d(q, intensity), modifiers=[ModifierLinecolor("red")])
+        axes, = figure.axes
+        assert [text.get_text() for text in axes.texts] == ["No data to display"]
+        assert "Q" in axes.get_xlabel() and "Intensity" in axes.get_ylabel()
+        assert context.lines[0].get_color() == "red"
 
     def test_line_modifiers_change_the_last_line(self):
         modifiers = [ModifierLinestyle("dashed"), ModifierLinecolor("red")]

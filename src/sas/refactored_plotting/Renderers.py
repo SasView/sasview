@@ -1,5 +1,6 @@
 """Drawing of data into a matplotlib figure. There is one renderer for each kind of plot (see PlotKind)."""
 
+import logging
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -22,6 +23,8 @@ from sas.refactored_plotting.PlotKinds import PlotError, PlotKind, plot_kind
 
 if TYPE_CHECKING:
     from sas.refactored import TrackedFit
+
+logger = logging.getLogger(__name__)
 
 ColourScale = Literal["log", "linear"]
 
@@ -66,15 +69,29 @@ class LineRenderer(Renderer):
         return [DATA_TAB, FIT_TAB] if fit else [DATA_TAB]
 
     def draw(self, figure: Figure, tab: str, data: SasMeasurement, fit: "TrackedFit | None") -> RenderContext:
+        q_axis = data.abscissae.axes[0]
+        x = np.asarray(q_axis.value, dtype=float).ravel()
+        y = np.asarray(data.ordinate.value, dtype=float).ravel()
         axes = figure.subplots()
         axes.set_title(data.name)
-        lines = axes.plot(data.abscissae.axes[0].value, data.ordinate.value, marker="o", linestyle="")
-        axes.set_xlabel(axis_label(data.abscissae.axes[0]))
-        axes.set_ylabel(axis_label(data.ordinate))
-        axes.set_yscale("log")
-        axes.set_xscale("log")
+        lines = axes.plot(x, y, marker="o", linestyle="")
         if fit and tab == FIT_TAB:
             lines += axes.plot(fit.fit.abscissae.axes[0].value, fit.fit.ordinate.value)
+
+        shown = np.isfinite(x) & np.isfinite(y)
+        if not shown.any():
+            axes.set_xlabel(axis_label(q_axis))
+            axes.set_ylabel(axis_label(data.ordinate))
+            axes.text(0.5, 0.5, "No data to display", transform=axes.transAxes, ha="center", va="center")
+            return RenderContext(axes, lines=lines)
+        # Each axis is logarithmic, unless none of its values could be shown that way.
+        for values, quantity, set_scale, set_label in (
+            (x[shown], q_axis, axes.set_xscale, axes.set_xlabel),
+            (y[shown], data.ordinate, axes.set_yscale, axes.set_ylabel),
+        ):
+            scale = "log" if np.any(values > 0) else "linear"
+            set_scale(scale)
+            set_label(axis_label(quantity) + _fallback_note("log", scale))
         return RenderContext(axes, lines=lines)
 
 
@@ -82,10 +99,12 @@ class ImageRenderer(Renderer):
     kind = PlotKind.IMAGE
 
     def tabs(self, fit: "TrackedFit | None") -> list[str]:
-        # TODO: Fits of 2D data aren't drawn yet.
+        # TODO: Fits of 2D data aren't drawn yet. draw() logs that the fit is left out.
         return [DATA_TAB]
 
     def draw(self, figure: Figure, tab: str, data: SasMeasurement, fit: "TrackedFit | None") -> RenderContext:
+        if fit is not None:
+            logger.info(f"{data.name}: the fit isn't shown in the plot. Fits of 2D data can't be drawn yet.")
         image = to_image(data)
         x_axis, y_axis = data.abscissae.axes
         axes = figure.subplots()
@@ -168,8 +187,12 @@ def set_colour_scale(context: RenderContext, requested: ColourScale):
         norm, effective = resolve_norm(image.z, requested)
         mappable.set_norm(norm)
     if context.colorbar is not None:
-        note = "" if effective == requested else f" ({effective}: no positive values)"
-        context.colorbar.set_label(context.colorbar_label + note)
+        context.colorbar.set_label(context.colorbar_label + _fallback_note(requested, effective))
+
+
+def _fallback_note(requested: str, effective: str) -> str:
+    """What to add to the label of an axis or a colour bar when a scale other than the requested one had to be used."""
+    return "" if effective == requested else f" ({effective}: no positive values)"
 
 
 def _binning_note(image: Image2D) -> str:
