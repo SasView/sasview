@@ -72,6 +72,10 @@ class NewFittingWidget(QWidget, Ui_FittingWidgetUI):
         return self._data
 
     @property
+    def fitting_model(self) -> NewFittingModel:
+        return self._fitting_model
+
+    @property
     def is2D(self) -> bool:
         return self._data.dataset_type == two_dim if self._data else self.chk2DView.isChecked()
 
