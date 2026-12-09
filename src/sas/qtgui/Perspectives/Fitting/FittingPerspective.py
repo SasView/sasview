@@ -13,6 +13,7 @@ from sas.qtgui.Perspectives.UndoRedo import UndoStack
 from sas.qtgui.Utilities.Reports.reportdata import ReportData
 from sas.refactored import DataFormat, DataHandler, Perspective
 from sas.stored_item import StoredItem
+from sas.refactored import Perspective, TrackedFit, TrackedPlot
 from sas.system.config import config
 
 
@@ -84,6 +85,18 @@ class FittingWindow(Perspective):
         self._fitWidget.hide()
         self._fitWidget.deleteLater()
         self._fitWidget = new_widget
+
+    def onNewFit(self, fit_data: SasMeasurement):
+        # TODO: Make model parameters contain data about the fit.
+        tracked_fit = TrackedFit(self._data_manager, None, fit_data)
+        self._data_manager.add_data(tracked_fit)
+        plot = TrackedPlot(self._data_manager)
+        self._data_manager.add_data(plot)
+        self._data_manager.make_association(plot, self.associatedSasMeasurement)
+        self._data_manager.make_association(plot, tracked_fit)
+        self._data_manager.make_association(self, plot)
+        self._data_manager.make_association(tracked_fit, self.associatedSasMeasurement)
+        # TODO: Show all plots.
 
     def updateWindowTitle(self):
         """
