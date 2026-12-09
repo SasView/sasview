@@ -1,4 +1,4 @@
-from typing import cast
+from typing import cast, TYPE_CHECKING
 from sasmodels.core import load_model_info
 from sas.qtgui.MainWindow.CategoryManager import Categories
 from sas.qtgui.Perspectives.Fitting.NewFittingModel import NewFittingModel
@@ -8,14 +8,18 @@ from sas.qtgui.Perspectives.Fitting.UI.FittingWidgetUI import Ui_FittingWidgetUI
 from sasdata.data import SasMeasurement
 from PySide6.QtWidgets import QWidget
 
+if TYPE_CHECKING:
+    from sas.qtgui.Perspectives.Fitting.FittingPerspective import FittingWindow
 
 class NewFittingWidget(QWidget, Ui_FittingWidgetUI):
+    _parent_perspective: "FittingWindow"
     _data: SasMeasurement | None
     _fitting_model: NewFittingModel
     _categories: Categories
 
-    def __init__(self, parent: QWidget | None = None, data: SasMeasurement | None = None):
+    def __init__(self, parent_perspective: "FittingWindow",  parent: QWidget | None = None, data: SasMeasurement | None = None):
         super().__init__(parent)
+        self._parent_perspective = parent_perspective
         self._data = data
         self._fitting_model = NewFittingModel(data, None)
         self._categories = Categories()
