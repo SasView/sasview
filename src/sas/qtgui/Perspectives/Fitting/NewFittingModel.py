@@ -1,3 +1,4 @@
+from sas.refactored import FittingPerspectiveModelParameters
 from sasdata.quantities.unit_parser import parse_unit
 from sasmodels.core import build_model
 from sasmodels.modelinfo import ModelInfo
@@ -54,6 +55,15 @@ class NewFittingModel:
     @property
     def model(self) -> ModelInfo | None:
         return self._model_info
+
+    @property
+    def model_params(self) -> FittingPerspectiveModelParameters:
+        if not self.model:
+            raise ValueError("No model has been selected.")
+        return FittingPerspectiveModelParameters(
+            model_info=self.model,
+            params=self._params
+        )
 
     def set_parameter(self, param_name: str, new_value: Quantity):
         for p in self._params:
