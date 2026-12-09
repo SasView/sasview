@@ -13,6 +13,7 @@ from sasdata.data import Quantity
 from sasmodels.bumps_model import Model, Experiment
 from sasmodels.kernel import KernelModel
 from sasdata.data import SasMeasurement
+from sas import config
 
 angstroms = symbol_lookup["Ang"]
 
@@ -67,9 +68,8 @@ class NewFittingModel:
             raise NotImplementedError("Theory is not supported yet.")
         fitness = NewSasFitness(self._data, calculator, self._params)
         problem = FitProblem(fitness)
-        # TODO: Get fitter from config (or through constructor)
         # TODO: Do stuff with the results as well.
-        fit(problem, method="lm")
+        fit(problem, method=config.FITTING_DEFAULT_OPTIMIZER)
         # TODO: Better name.
         # TODO: Really, we should be able to merge the data, and theory while
         # preserving the information in units.
