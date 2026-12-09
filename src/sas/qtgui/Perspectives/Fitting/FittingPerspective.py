@@ -93,7 +93,7 @@ class FittingWindow(Perspective):
         self._data_manager.make_association(plot, tracked_fit)
         self._data_manager.make_association(self, plot)
         self._data_manager.make_association(tracked_fit, self.associatedSasMeasurement)
-        # TODO: Show all plots.
+        self.showPlotsEvent.emit()
 
     def updateWindowTitle(self):
         """
