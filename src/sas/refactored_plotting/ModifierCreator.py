@@ -1,17 +1,28 @@
 from PySide6.QtWidgets import QComboBox, QDialog, QFormLayout, QLabel, QPushButton
 
-from sas.refactored_plotting.PlotModifiers import ModifierColormap, ModifierLinecolor, ModifierLinestyle, PlotModifier
+from sas.refactored_plotting.PlotKinds import PlotKind
+from sas.refactored_plotting.PlotModifiers import (
+    ModifierColormap,
+    ModifierColourScale,
+    ModifierLinecolor,
+    ModifierLinestyle,
+    PlotModifier,
+)
+
+MODIFIERS: dict[str, type[PlotModifier]] = {
+    "Line Style": ModifierLinestyle,
+    "Line Colour": ModifierLinecolor,
+    "Colour Map": ModifierColormap,
+    "Colour Scale": ModifierColourScale,
+}
 
 
 class ModifierCreator(QDialog):
-    def __init__(self):
+    def __init__(self, kind: PlotKind):
+        """Offers the modifiers that can change a plot of the given kind."""
         super().__init__()
 
-        self.candidate_modifiers = {
-            "Line Style": ModifierLinestyle,
-            "Line Colour": ModifierLinecolor,
-            "Colour": ModifierColormap
-        }
+        self.candidate_modifiers = {name: modifier for name, modifier in MODIFIERS.items() if kind in modifier.applies_to}
 
         self.setWindowTitle("Create a Plot Modifier")
 
@@ -24,7 +35,7 @@ class ModifierCreator(QDialog):
         self.modifierComboBox = QComboBox()
         self.modifierComboBox.currentTextChanged.connect(self.onChangeModifier)
 
-        for key in self.candidate_modifiers.keys():
+        for key in self.candidate_modifiers:
             self.modifierComboBox.addItem(key)
 
         self.createButton = QPushButton("Create")
