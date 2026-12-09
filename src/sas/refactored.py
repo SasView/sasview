@@ -1,16 +1,16 @@
-from sasmodels.modelinfo import ModelInfo
-from bumps.parameter import Parameter
-from dataclasses import dataclass
-from PySide6.QtCore import Signal
 import logging
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 
 # This is ugly but necessary to avoid a cyclic dependency
 from typing import TYPE_CHECKING, cast
 
+from bumps.parameter import Parameter
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QDialog, QWidget
 
 from sasdata.data import SasData, SasMeasurement
+from sasmodels.modelinfo import ModelInfo
 
 from sas.refactored_plotting.PlotModifiers import PlotModifier
 from sas.refactored_plotting.PlotWindow import PlotWindow
