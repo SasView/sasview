@@ -85,7 +85,7 @@ class FittingWindow(Perspective):
 
     def onNewFit(self, fit_data: SasMeasurement):
         # TODO: Make model parameters contain data about the fit.
-        tracked_fit = TrackedFit(self._data_manager, None, fit_data)
+        tracked_fit = TrackedFit(self._data_manager, self._fitWidget.fitting_model.model_params, fit_data)
         self._data_manager.add_data(tracked_fit)
         plot = TrackedPlot(self._data_manager)
         self._data_manager.add_data(plot)
