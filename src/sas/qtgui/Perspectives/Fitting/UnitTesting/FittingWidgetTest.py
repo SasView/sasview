@@ -274,8 +274,8 @@ class FittingWidgetTest:
 
         widget.models["dummy_mixture"] = DummyMixtureModel
         # force the name-based lookup to fail so the filename fallback runs
-        mocker.patch.object(FittingWidget.generate, 'load_kernel_module',
-                            side_effect=ModuleNotFoundError("dummy_mixture"))
+        mocker.patch('sasmodels.generate.load_kernel_module',
+                     side_effect=ModuleNotFoundError("dummy_mixture"))
 
         with caplog.at_level(logging.ERROR):
             widget.fromModelToQModel("dummy_mixture")
@@ -844,6 +844,20 @@ class FittingWidgetTest:
 
         # Make sure the signal has been emitted == new plot
         assert spy.count() == 1
+
+    def testEmptyFitStopsBeforeConstraintPrompt(self, widget, mocker):
+        """
+        With no parameters selected, prepareFitters raises before it asks for
+        constraints, which can show a dialog.
+        """
+        widget.cbCategory.setCurrentIndex(widget.cbCategory.findText("Cylinder"))
+        widget.cbModel.setCurrentIndex(widget.cbModel.findText("cylinder"))
+        widget.main_params_to_fit = []
+        prompt = mocker.patch.object(widget, 'getConstraintsForFitting')
+
+        with pytest.raises(ValueError, match="at least one parameter"):
+            widget.prepareFitters()
+        prompt.assert_not_called()
 
     @pytest.mark.xfail(reason="2026-02 Data property is broken for the mock fitting widget")
     def testOnEmptyFit(self, widget, mocker):
