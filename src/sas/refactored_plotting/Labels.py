@@ -1,4 +1,4 @@
-"""Text for plot axes, made from the name and unit of a quantity."""
+"""Text for plot axes, made from the name and unit."""
 
 from matplotlib.mathtext import MathTextParser
 

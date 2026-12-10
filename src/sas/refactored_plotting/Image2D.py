@@ -1,8 +1,3 @@
-"""Turns 2D data, however it is stored, into one image form that can be drawn.
-
-This is for display only: the data itself is never changed. Nothing here depends on Qt or matplotlib.
-"""
-
 from dataclasses import dataclass
 from typing import Literal
 
@@ -23,14 +18,14 @@ POINTS_PER_CELL = 4
 
 @dataclass(frozen=True)
 class Image2D:
-    """An intensity image on a rectilinear grid: z[iy, ix] is the intensity at (Qx[ix], Qy[iy]).
+    """An intensity image on a grid: z[iy, ix] is the intensity at (Qx[ix], Qy[iy]).
 
     The arrays are read-only.
     """
 
     x_edges: np.ndarray  # nx + 1 values, strictly increasing
     y_edges: np.ndarray  # ny + 1 values, strictly increasing
-    z: np.ma.MaskedArray  # (ny, nx), the intensities as measured. Masked where there is nothing to show.
+    z: np.ma.MaskedArray  # (ny, nx), the intensities, masked where there is nothing to show.
     filled: np.ndarray  # (ny, nx) bool, True where the intensity was interpolated from the neighbouring cells
     # grid: the data was stored as an image. reshaped: a list of points that lay exactly on a grid.
     # binned: any other list of points, averaged into cells.
@@ -48,7 +43,7 @@ class Image2D:
 
 
 def to_image(data: SasData) -> Image2D:
-    """The image that shows this 2D data. Raises PlotError if there is none."""
+    """The image that shows this 2D data."""
     if plot_kind(data) is not PlotKind.IMAGE:
         raise PlotError(f"{data.name}: only 2D data can be shown as an image.")
     abscissae = data.abscissae
@@ -58,15 +53,12 @@ def to_image(data: SasData) -> Image2D:
         raise PlotError(f"{data.name}: there are no data points.")
 
     if isinstance(abscissae, GridAbscissa):
-        # Two axis vectors and an (nx, ny) image. Written out, this is a mesh whose rows are Qx.
         x, y = np.meshgrid(x, y, indexing="ij")
     if x.ndim == 2:
         image = _from_mesh(x, y, z)
         if image is not None:
             return image
 
-    # A list of points. Points without a position can't be placed. Points without an intensity can: they still
-    # say where the detector is.
     x, y, z = x.ravel(), y.ravel(), z.ravel()
     placed = np.isfinite(x) & np.isfinite(y)
     if not placed.any():

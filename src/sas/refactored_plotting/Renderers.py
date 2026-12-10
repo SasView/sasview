@@ -1,5 +1,3 @@
-"""Drawing of data into a matplotlib figure. There is one renderer for each kind of plot (see PlotKind)."""
-
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import Callable
@@ -38,8 +36,6 @@ NO_DATA_COLOUR = "lightgrey"
 
 @dataclass
 class RenderContext:
-    """What a renderer drew in one figure. Plot modifiers change the plot through this."""
-
     axes: Axes
     lines: list[Line2D] = field(default_factory=list)
     # The images and what they show, one to one. Both are empty for a plot of lines.

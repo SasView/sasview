@@ -1,5 +1,4 @@
-"""The kinds of plot the plotting code can draw. This module imports nothing from the rest of the plotting code, so
-anything can import it."""
+"""The kinds of plot the plotting code can draw."""
 
 from enum import Enum
 
