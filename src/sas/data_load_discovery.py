@@ -1,7 +1,7 @@
 """
-Qt-free parts of background data loading: the result types, the outcome rules and path discovery.
+Qt-free parts of background data loading.
 
-The GUI side lives in :mod:`sas.data_load_controller`. Everything here can be used and tested without Qt.
+The GUI part is in :mod:`sas.data_load_controller`.
 """
 
 import errno
@@ -17,7 +17,6 @@ LOADER_PATH = "<loader>"
 
 @dataclass(frozen=True)
 class LoadDiagnostic:
-    """A problem with one input or file. ``path`` is never empty (``LOADER_PATH`` if no file applies)."""
 
     path: str
     message: str
@@ -70,7 +69,7 @@ class LoadResult:
         return bool(self.diagnostics) and self.outcome is not LoadOutcome.SHUTDOWN
 
     def summary(self) -> str:
-        """One line for the status bar and the error report. Empty for ``SHUTDOWN``."""
+        """One line for the status bar and the error report."""
         problems = len(self.diagnostics)
         match self.outcome:
             case LoadOutcome.SUCCESS:
@@ -96,10 +95,6 @@ class LoadResult:
 def expand_paths(paths: list[str], cancel: threading.Event) -> tuple[list[str], list[LoadDiagnostic], bool]:
     """
     Turn the user's selection into the ordered list of files to import.
-
-    Files are kept as given (dotfiles included). A folder contributes its immediate files, sorted by path, minus
-    dot-prefixed names; subfolders aren't walked. A problem with one input or folder entry becomes a diagnostic for
-    that path and the rest are still processed.
 
     :return: the files, the diagnostics, and whether discovery completed (False only if ``cancel`` was seen).
     """

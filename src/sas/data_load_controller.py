@@ -83,13 +83,13 @@ class _WorkerSignals(QObject):
 
 
 def _describe(exc: BaseException) -> str:
-    """The exception's type and message. The message alone can be empty, e.g. for ``KeyError()``."""
+    """Type and message of the exception."""
     message = str(exc)
     return f"{type(exc).__name__}: {message}" if message else type(exc).__name__
 
 
 def _acquire(credits: threading.BoundedSemaphore, cancel: threading.Event) -> bool:
-    """Wait for a credit, giving up if the request is cancelled."""
+    """Wait for a credit."""
     while not cancel.is_set():
         if credits.acquire(timeout=_CREDIT_POLL_SECONDS):
             return True
@@ -115,7 +115,6 @@ def run_request(req: LoadRequest, signals: _WorkerSignals) -> None:
             except Exception as exc:  # the importer must never kill the request
                 logger.exception("Importing %s failed", path)
                 measurements, errors = [], [_describe(exc)]
-            # A file that started parsing retains its results, even on cancel.
             signals.file_done.emit(req.id, path, measurements, [LoadDiagnostic(path, e) for e in errors])
     except Exception as exc:
         logger.exception("Unexpected loader error")
@@ -180,13 +179,12 @@ class DataLoadController(QObject):
         return self._active is None and not self._queue
 
     def isIdle(self) -> bool:
-        """Settled, and the worker thread has exited."""
         return self.isSettled() and self._pool.activeThreadCount() == 0
 
     def shutdown(self) -> None:
         """
-        Stop accepting requests and abandon the current work. The worker thread exits at its next check for
-        cancellation; :meth:`isIdle` tells when it has.
+        Stop accepting requests and abandon the current work.
+        The worker thread exits.
         """
         if self._shutting_down:
             return
@@ -198,7 +196,6 @@ class DataLoadController(QObject):
             while req.pending:
                 req.pending.popleft()
                 req.credits.release()
-            # If the worker has already finished, nothing else will finalise the request.
             self._finaliseIfDone(req)
 
     # Request lifecycle
