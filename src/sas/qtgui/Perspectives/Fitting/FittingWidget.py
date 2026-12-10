@@ -1,10 +1,7 @@
 import copy
-import json
 import logging
-import os
 import re
 import traceback
-from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
@@ -12,8 +9,7 @@ import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 from twisted.internet import threads
 
-from sasmodels import generate, modelinfo
-from sasmodels.sasview_model import MODELS, MultiplicationModel, SasviewModel, load_standard_models
+from sasmodels.sasview_model import SasviewModel
 
 import sas.qtgui.Utilities.GuiUtils as GuiUtils
 from sas import config
@@ -23,9 +19,7 @@ from sas.qtgui.Perspectives.Fitting.Constraint import Constraint
 from sas.qtgui.Perspectives.Fitting.ConstraintManager import ConstraintManager
 from sas.qtgui.Perspectives.Fitting.FitPage import FitPage
 from sas.qtgui.Perspectives.Fitting.FitThread import FitThread
-from sas.qtgui.Perspectives.Fitting.FittingController import FittingController
-from sas.qtgui.Perspectives.Fitting.FittingLogic import FittingLogic
-from sas.qtgui.Perspectives.Fitting.FittingState import FittingState
+from sas.qtgui.Perspectives.Fitting.FittingModel import CATEGORY_CUSTOM, CATEGORY_STRUCTURE, FittingModel
 from sas.qtgui.Perspectives.Fitting.MagnetismWidget import MagnetismWidget
 from sas.qtgui.Perspectives.Fitting.ModelSelectorWidget import ModelSelectorWidget
 from sas.qtgui.Perspectives.Fitting.ModelThread import Calc1D, Calc2D
@@ -50,19 +44,15 @@ from sas.qtgui.Perspectives.UndoRedo import UndoStack
 from sas.qtgui.Plotting.Plotter import PlotterWidget
 from sas.qtgui.Plotting.PlotterData import Data1D, Data2D, DataRole
 from sas.qtgui.Utilities.BackgroundColor import BG_DEFAULT, BG_ERROR
-from sas.qtgui.Utilities.CategoryInstaller import CategoryInstaller
 from sas.sascalc.fit import models
 from sas.sascalc.fit.BumpsFitting import BumpsFit as Fit
 from sas.system import HELP_SYSTEM
-from sas.system.user import find_plugins_dir
 
 TAB_MAGNETISM = 4
 TAB_POLY = 3
 TAB_ORDERING = 5
 CATEGORY_DEFAULT = "Choose category..."
 MODEL_DEFAULT = "Choose model..."
-CATEGORY_STRUCTURE = "Structure Factor"
-CATEGORY_CUSTOM = "Plugin Models"
 STRUCTURE_DEFAULT = "None"
 
 DEFAULT_POLYDISP_FUNCTION = 'gaussian'
@@ -88,10 +78,55 @@ if not hasattr(SasviewModel, 'get_weights'):
 logger = logging.getLogger(__name__)
 polydispersity_plot_name = "{} {} polydispersity {}"
 
+
+def _forward(name: str, read_only: bool = False) -> property:
+    """
+    Property that reads (and writes) the attribute ``name`` of the page's FittingModel,
+    so that ``widget.<name>`` keeps working for this class and its callers.
+    """
+    def fget(self):
+        return getattr(self.fit_model, name)
+
+    def fset(self, value):
+        setattr(self.fit_model, name, value)
+
+    return property(fget, None if read_only else fset)
+
+
 class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
     """
-    Main widget for selecting form and structure factor models
+    Main widget for selecting form and structure factor models.
+
+    This is the view: it owns the widgets, the parameter tables, the threads and
+    the undo stack. Page state and Qt-free logic live in ``self.fit_model``.
     """
+    # Page state held by the FittingModel
+    tab_id = _forward("tab_id")
+    page_id = _forward("page_id")
+    _logic = _forward("_logic")
+    logic = _forward("logic", read_only=True)
+    data = _forward("data", read_only=True)
+    data_index = _forward("data_index")
+    data_is_loaded = _forward("data_is_loaded")
+    is2D = _forward("is2D")
+    is_batch_fitting = _forward("is_batch_fitting")
+    is_chain_fitting = _forward("is_chain_fitting")
+    model_is_loaded = _forward("model_is_loaded")
+    kernel_module_copy = _forward("kernel_module_copy")
+    fit_started = _forward("fit_started")
+    chi2 = _forward("chi2")
+    fitResults = _forward("fitResults")
+    main_params_to_fit = _forward("main_params_to_fit")
+    q_range_min = _forward("q_range_min")
+    q_range_max = _forward("q_range_max")
+    npts = _forward("npts")
+    log_points = _forward("log_points")
+    weighting = _forward("weighting")
+    models = _forward("models")
+    custom_models = _forward("custom_models")
+    master_category_dict = _forward("master_category_dict")
+    model_data = _forward("model_data")
+
     constraintAddedSignal = QtCore.Signal(list, str)
     newModelSignal = QtCore.Signal()
     fittingFinishedSignal = QtCore.Signal(tuple)
@@ -106,32 +141,21 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
 
         super(FittingWidget, self).__init__()
 
+        # Page state and Qt-free logic. Must exist before any forwarded attribute is used.
+        self.fit_model = FittingModel(tab_id,
+                                      q_range_min=OptionsWidget.QMIN_DEFAULT,
+                                      q_range_max=OptionsWidget.QMAX_DEFAULT,
+                                      npts=OptionsWidget.NPTS_DEFAULT)
+
         # Necessary globals
         self.parent  = parent
         self.process = None    # Default empty value
 
-        # Which tab is this widget displayed in?
-        self.tab_id = tab_id
-
         # Globals
         self.initializeGlobals()
 
-        # data index for the batch set
-        self.data_index = 0
-        # Main Data[12]D holders
-        # Logics.data contains a single Data1D/Data2D object
-        self._logic = [FittingLogic()]
-
-        # Fitting controller for business logic
-        self.fitting_controller = FittingController(self)
-
         # Constraint manager for constraint handling
         self.constraint_manager = ConstraintManager(self)
-
-        # Shared state object for tab widgets
-        self.fitting_state = FittingState(
-            on_fit_ready_changed=lambda can_fit: self.cmdFit.setEnabled(can_fit)
-        )
 
         # Main GUI setup up
         self.setupUi(self)
@@ -197,24 +221,12 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
         self.label_17.setStyleSheet(new_font)
         self.label_19.setStyleSheet(new_font)
 
-    @property
-    def logic(self) -> FittingLogic:
-        # make sure the logic contains at least one element
-        assert self._logic
-        # logic connected to the currently shown data
-        return self._logic[self.data_index]
-
-    @property
-    def data(self) -> Data1D | Data2D:
-        return self.logic.data
-
     def dataFromItems(self, value: QtGui.QStandardItem | list[QtGui.QStandardItem]) -> None:
         """ data setter """
         # Value is either a list of indices for batch fitting or a simple index
         # for standard fitting. Assure we have a list, regardless.
-        if isinstance(value, list):
-            self.is_batch_fitting = True
-        else:
+        is_list = isinstance(value, list)
+        if not is_list:
             value = [value]
 
         assert isinstance(value[0], QtGui.QStandardItem)
@@ -225,35 +237,14 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
         # Keep reference to all datasets for batch
         self.all_data = value
 
-        # Create logics with data items
-        # Logics.data contains only a single Data1D/Data2D object
-        if len(value) == 1:
-            # single data logic is already defined, update data on it
-            self._logic[0].data = GuiUtils.dataFromItem(value[0])
-        else:
-            # batch datasets
-            self._logic = []
-            for data_item in value:
-                logic = FittingLogic(data=GuiUtils.dataFromItem(data_item))
-                self._logic.append(logic)
-            # Option widget logic was destroyed - reestablish
+        datasets = [GuiUtils.dataFromItem(item) for item in value]
+        if self.fit_model.setDatasets(datasets, batch=is_list):
+            # The logics were replaced - re-point the widgets that hold one
             self.options_widget.logic = self._logic[0]
-            # Ensure auxiliary widgets point at the new logic instance
             self.polydispersity_widget.logic = self._logic[0]
             self.magnetism_widget.logic = self._logic[0]
             # update the ordering tab
             self.order_widget.updateData(self.all_data)
-
-        # Overwrite data type descriptor
-        self.is2D = True if isinstance(self.logic.data, Data2D) else False
-
-        # Let others know we're full of data now
-        self.data_is_loaded = True
-
-        # Update FittingState
-        self.fitting_state.is2D = self.is2D
-        self.fitting_state.is_batch_fitting = self.is_batch_fitting
-        self.fitting_state.data_is_loaded = True
 
         # Reset the smearer
         self.smearing_widget.resetSmearer()
@@ -267,46 +258,20 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
 
     def initializeGlobals(self) -> None:
         """
-        Initialize global variables used in this class
+        Initialize the view state of this class. Page state lives in self.fit_model.
         """
-        # SasModel is loaded
-        self.model_is_loaded = False
-        # Data[12]D passed and set
-        self.data_is_loaded = False
-        # Batch/single fitting
-        self.is_batch_fitting = False
-        self.is_chain_fitting = False
-        # Is the fit job running?
-        self.fit_started = False
         # The current fit thread
         self.calc_fit = None
-        # Current SasModel view dimension
-        self.is2D = False
-        # Current SasModel is multishell
-        self.model_has_shells = False
         # Utility variable to enable unselectable option in category combobox
         self._previous_category_index = 0
         # Utility variables for multishell display
         self._n_shells_row = -1
         self._num_shell_params = -1
-        # Dictionary of {model name: model class} for the current category
-        self.models = {}
         # Dictionary of QModels
         self.model_dict = {}
         self.lst_dict = {}
         self.tabToList = {} # tab_id -> list widget
         self.tabToKey = {} # tab_id -> model key
-
-        # Parameters to fit
-        self.main_params_to_fit = []
-
-        # Fit options
-        self.q_range_min = OptionsWidget.QMIN_DEFAULT
-        self.q_range_max = OptionsWidget.QMAX_DEFAULT
-        self.npts = OptionsWidget.NPTS_DEFAULT
-        self.log_points = True
-        self.weighting = 0
-        self.chi2 = None
 
         # Undo/redo stack (per-tab, incremental command pattern)
         self.undo_stack = UndoStack(self)
@@ -316,18 +281,10 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
         # custom plugin models
         # {model.name:model}
         self.custom_models = self.customModels()
-        # copy of current kernel model
-        self.kernel_module_copy = None
 
         # dictionaries of current params
         self.magnet_params = {}
 
-        # Page id for fitting
-        # To keep with previous SasView values, use 200 as the start offset
-        self.page_id = 200 + self.tab_id
-
-        # Data for chosen model
-        self.model_data = None
         self._previous_model_index = 0
 
         # List of all shell-unique parameters
@@ -430,7 +387,7 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
 
         # Param model displayed in param list
         self.lstParams.setModel(self._model_model)
-        self.readCategoryInfo()
+        self.fit_model.readCategoryInfo()
 
         # Delegates for custom editing and display
         self.lstParams.setItemDelegate(ModelViewDelegate(self))
@@ -591,9 +548,8 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
         """
         Handle polydispersity toggle signal from PolydispersityWidget.
 
-        Updates FittingState and tab enablement.
+        Updates tab enablement.
         """
-        self.fitting_state.poly_enabled = isChecked
         self.tabFitting.setTabEnabled(TAB_POLY, isChecked)
         self.cmdFit.setEnabled(self.haveParamsToFit())
 
@@ -611,9 +567,8 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
         """
         Handle magnetism toggle signal from MagnetismWidget.
 
-        Updates FittingState and tab enablement.
+        Updates tab enablement.
         """
-        self.fitting_state.magnetism_enabled = isChecked
         self.tabFitting.setTabEnabled(TAB_MAGNETISM, isChecked)
         self.cmdFit.setEnabled(self.haveParamsToFit())
 
@@ -739,19 +694,8 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
         return False
 
     def modelName(self) -> str:
-        """
-        Returns model name, by default M<tab#>, e.g. M1, M2
-        """
-        return f"M{self.tab_id}"
-
-    def nameForFittedData(self, name: str) -> str:
-        """
-        Generate name for the current fit
-        """
-        if self.is2D:
-            name += "2d"
-        name = f"{self.modelName()} [{name}]"
-        return name
+        """ Page name, e.g. M1. Delegated to FittingModel. """
+        return self.fit_model.modelName()
 
     def showModelContextMenu(self, position: QtCore.QPoint) -> None:
         """
@@ -994,19 +938,8 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
         return self.constraint_manager.getConstraintForRow(row, model_key)
 
     def allParamNames(self) -> list[str]:
-        """
-        Returns a list of all parameter names defined on the current model
-        """
-        all_params = self.logic.kernel_module._model_info.parameters.kernel_parameters
-        all_params = list(self.logic.kernel_module.details)
-
-        # all_param_names = [param.name for param in all_params]
-        # Assure scale and background are always included
-        # if 'scale' not in all_param_names:
-        #    all_param_names.append('scale')
-        # if 'background' not in all_param_names:
-        #    all_param_names.append('background')
-        return all_params
+        """ Delegated to FittingModel. """
+        return self.fit_model.allParamNames()
 
     def paramHasConstraint(self, param: str | None = None) -> bool:
         """
@@ -1169,13 +1102,8 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
         return menu
 
     def canHaveMagnetism(self) -> bool:
-        """
-        Checks if the current model has magnetic scattering implemented
-        """
-        has_mag_params = False
-        if self.logic.kernel_module:
-            has_mag_params = len(self.logic.kernel_module.magnetic_params) > 0
-        return self.is2D and has_mag_params
+        """ Delegated to FittingModel. """
+        return self.fit_model.canHaveMagnetism()
 
     def onSelectModel(self) -> None:
         """
@@ -1303,7 +1231,7 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
         ## If caching plugins, then force cache reset to reload plugins
         #ModelManager().plugins_reset()
         self.custom_models = self.customModels()
-        self.readCustomCategoryInfo()
+        self.fit_model.readCustomCategoryInfo()
         self.onCategoriesChanged()
 
         # See if we need to update the combo in-place
@@ -1385,14 +1313,8 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
                     self._model_model.item(row, 1).child(0).data().func = new_func
 
     def isConstraintMultimodel(self, constraint: str) -> bool:
-        """
-        Check if the constraint function text contains current model name
-        """
-        current_model_name = self.logic.kernel_module.name
-        if current_model_name in constraint:
-            return False
-        else:
-            return True
+        """ Delegated to FittingModel. """
+        return self.fit_model.isConstraintMultimodel(constraint)
 
     def updateData(self) -> None:
         """
@@ -1558,7 +1480,7 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
 
         # Prepare the fitter object
         try:
-            fitters, _ = self.fitting_controller.prepareFitters()
+            fitters, _ = self.prepareFitters()
         except ValueError as ex:
             # This should not happen! GUI explicitly forbids this situation
             self.communicator.statusBarUpdateSignal.emit(str(ex))
@@ -1674,7 +1596,7 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
         for res_index, res_list in enumerate(result[0]):
             # results
             res = res_list[0]
-            param_dict = self.fitting_controller.paramDictFromResults(res)
+            param_dict = self.paramDictFromResults(res)
 
             # create local kernel_module
             kernel_module = FittingUtilities.updateKernelWithResults(self.logic.kernel_module, param_dict)
@@ -1697,10 +1619,12 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
     def paramDictFromResults(self, results: Any) -> dict[str, tuple[float, float]] | None:
         """
         Given the fit results structure, pull out optimized parameters.
-
-        Delegated to FittingController.
+        Returns None, and tells the user, if the fit did not converge.
         """
-        return self.fitting_controller.paramDictFromResults(results)
+        param_dict = self.fit_model.paramDictFromResults(results)
+        if param_dict is None:
+            self.communicator.statusBarUpdateSignal.emit("Fitting did not converge!")
+        return param_dict
 
     def fittingCompleted(self, result: tuple | None) -> None:
         """
@@ -1740,7 +1664,7 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
         res_list = result[0][0]
         res = res_list[0]
         self.chi2 = res.fitness
-        param_dict = self.fitting_controller.paramDictFromResults(res)
+        param_dict = self.paramDictFromResults(res)
 
         if param_dict is None:
             return
@@ -1759,7 +1683,7 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
         # Dictionary of fitted parameter: value, error
         # e.g. param_dic = {"sld":(1.703, 0.0034), "length":(33.455, -0.0983)}
         with self.undo_stack.suppressed():
-            self.fitting_controller.updateModelFromList(param_dict)
+            self.updateModelFromList(param_dict)
             self.polydispersity_widget.updatePolyModelFromList(param_dict)
             self.magnetism_widget.updateMagnetModelFromList(param_dict)
 
@@ -1799,7 +1723,7 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
         """Set the plot role to ROLE_DELETABLE for the polydispersity plot with the given parameter name."""
         item_model = self.all_data[self.data_index].model()
         plots = GuiUtils.plotsFromDisplayName(self.data.name, item_model).values()
-        data_name = self.nameForFittedData(self.data.name).split()
+        data_name = self.fit_model.nameForFittedData(self.data.name).split()
         poly_plot_name = polydispersity_plot_name.format(data_name[0], parameter_name, " ".join(data_name[1:]))
         poly_plots = [plot for plot in plots if plot.name == poly_plot_name]
         for plot in poly_plots:
@@ -1807,11 +1731,48 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
 
     def prepareFitters(self, fitter: Fit | None = None, fit_id: int = 0, weight_increase: int = 1) -> tuple[list[Fit], int]:
         """
-        Prepare the Fitter object for use in fitting.
+        Prepare the Fitter object(s) for use in fitting.
 
-        Delegated to FittingController.
+        ``fitter`` is None for single and batch fits, or the shared Fit() of a
+        simultaneous fit (see ConstraintWidget). Gathers the input from the widgets
+        and lets FittingModel set up the fitting problems.
+
+        Raises ValueError if no parameters are selected, if the user cancels
+        because of constraints on other pages, or if the model setup fails.
         """
-        return self.fitting_controller.prepareFitters(fitter, fit_id, weight_increase)
+        # Apply polydispersity and magnetism values to the live kernel, which the fit uses
+        self.updateKernelModelWithExtraParams(self.logic.kernel_module)
+
+        # Gather all parameters to fit
+        params_to_fit = copy.deepcopy(self.main_params_to_fit)
+        if self.chkPolydispersity.isChecked():
+            for p in self.polydispersity_widget.poly_params_to_fit:
+                if "Distribution of" in p:
+                    params_to_fit += [self.polydispersity_widget.polyNameToParam(p)]
+                else:
+                    params_to_fit += [p]
+        if self.chkMagnetism.isChecked() and self.canHaveMagnetism():
+            params_to_fit += self.magnetism_widget.magnet_params_to_fit
+
+        # Check before gathering constraints, which may show a dialog
+        if not params_to_fit:
+            raise ValueError('Fitting requires at least one parameter to optimize.')
+
+        if fitter is None:
+            # For single fits - check for inter-model constraints (may ask the user)
+            constraints = self.getConstraintsForFitting()
+        else:
+            constraints = []
+            for model_key in self.model_dict:
+                constraints += self.getComplexConstraintsForModel(model_key=model_key)
+
+        # Order datasets if chain fit
+        order = self.order_widget.ordering() if self.is_chain_fitting else self.all_data
+        datasets = [GuiUtils.dataFromItem(item) for item in order]
+
+        return self.fit_model.prepareFitters(datasets, params_to_fit, constraints,
+                                             self.smearing_widget.smearer(),
+                                             fitter, fit_id, weight_increase)
 
     def iterateOverModel(self, func: Any) -> None:
         """
@@ -1847,9 +1808,98 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
         """
         Update the model with new parameters and create the errors column.
 
-        Delegated to FittingController.
+        ``param_dict`` maps parameter names to (value, error) tuples.
         """
-        self.fitting_controller.updateModelFromList(param_dict)
+        assert isinstance(param_dict, dict)
+
+        def updateFittedValues(row):
+            """Update fitted values in the main model."""
+            param_name = str(self._model_model.item(row, 0).text())
+            if not self.isCheckable(row) or param_name not in list(param_dict.keys()):
+                return
+            # Modify the param value
+            param_repr = GuiUtils.formatNumber(param_dict[param_name][0], high=True)
+            self._model_model.item(row, 1).setText(param_repr)
+            self.logic.kernel_module.setParam(param_name, param_dict[param_name][0])
+            if self.has_error_column:
+                error_repr = GuiUtils.formatNumber(param_dict[param_name][1], high=True)
+                self._model_model.item(row, 2).setText(error_repr)
+
+        def updatePolyValues(row):
+            """Update polydispersity values in the main model."""
+            param_name = str(self._model_model.item(row, 0).text()) + '.width'
+            if not self.isCheckable(row) or param_name not in list(param_dict.keys()):
+                return
+            # Modify the param value
+            param_repr = GuiUtils.formatNumber(param_dict[param_name][0], high=True)
+            self._model_model.item(row, 0).child(0).child(0, 1).setText(param_repr)
+            # Modify the param error
+            if self.has_error_column:
+                error_repr = GuiUtils.formatNumber(param_dict[param_name][1], high=True)
+                self._model_model.item(row, 0).child(0).child(0, 2).setText(error_repr)
+
+        def createErrorColumn(row):
+            """Create error column items for the main model."""
+            item = QtGui.QStandardItem()
+
+            def createItem(param_name):
+                if param_name not in self.main_params_to_fit:
+                    error_repr = ""
+                else:
+                    error_repr = GuiUtils.formatNumber(param_dict[param_name][1], high=True)
+                item.setText(error_repr)
+
+            def curr_param():
+                return str(self._model_model.item(row, 0).text())
+
+            [createItem(param_name) for param_name in list(param_dict.keys()) if curr_param() == param_name]
+
+            error_column.append(item)
+
+        def createPolyErrorColumn(row):
+            """Create error column in polydispersity sub-rows."""
+            item = self._model_model.item(row, 0)
+            if not item.hasChildren():
+                return
+            poly_item = item.child(0)
+            if not poly_item.hasChildren():
+                return
+            poly_item.insertColumn(2, [QtGui.QStandardItem("")])
+
+        def deletePolyErrorColumn(row):
+            """Remove error column from polydispersity sub-rows."""
+            item = self._model_model.item(row, 0)
+            if not item.hasChildren():
+                return
+            poly_item = item.child(0)
+            if not poly_item.hasChildren():
+                return
+            poly_item.removeColumn(2)
+
+        if self.has_error_column:
+            # Remove previous entries
+            self._model_model.removeColumn(2)
+            self.iterateOverModel(deletePolyErrorColumn)
+
+        # Create top-level error column
+        error_column = []
+        self.lstParams.itemDelegate().addErrorColumn()
+        self.iterateOverModel(createErrorColumn)
+
+        self._model_model.insertColumn(2, error_column)
+
+        FittingUtilities.addErrorHeadersToModel(self._model_model)
+
+        # Create error column in polydispersity sub-rows
+        self.iterateOverModel(createPolyErrorColumn)
+
+        self.has_error_column = True
+
+        # Block signals temporarily so we don't update charts with every model change
+        self._model_model.dataChanged.disconnect()
+        self.iterateOverModel(updateFittedValues)
+        self.iterateOverModel(updatePolyValues)
+        self._model_model.dataChanged.connect(self.onMainParamsChange)
 
     def onPlot(self) -> None:
         """
@@ -1969,84 +2019,12 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
         self.cbStructureFactor.addItems(sorted(factors))
 
     def createDefaultDataset(self) -> None:
-        """
-        Generate default Dataset 1D/2D for the given model
-        """
-        # Create default datasets if no data passed
-        if self.is2D:
-            qmax = self.q_range_max/np.sqrt(2)
-            qstep = self.npts
-            self.logic.createDefault2dData(qmax, qstep, self.tab_id)
-            return
-        elif self.log_points:
-            qmin = -10.0 if self.q_range_min < 1.e-10 else np.log10(self.q_range_min)
-            qmax = 10.0 if self.q_range_max > 1.e10 else np.log10(self.q_range_max)
-            interval = np.logspace(start=qmin, stop=qmax, num=self.npts, endpoint=True, base=10.0)
-        else:
-            interval = np.linspace(start=self.q_range_min, stop=self.q_range_max,
-                                   num=int(self.npts), endpoint=True)
-        self.logic.createDefault1dData(interval, self.tab_id)
-
-    def readCategoryInfo(self) -> None:
-        """
-        Reads the categories in from file
-        """
-        self.master_category_dict = defaultdict(list)
-        self.by_model_dict = defaultdict(list)
-        self.model_enabled_dict = defaultdict(bool)
-
-        categorization_file = CategoryInstaller.get_user_file()
-        if not os.path.isfile(categorization_file):
-            categorization_file = CategoryInstaller.get_default_file()
-        with open(categorization_file, 'rb') as cat_file:
-            self.master_category_dict = json.load(cat_file)
-            self.regenerateModelDict()
-
-        # Load the model dict
-        models = load_standard_models()
-        for model in models:
-            self.models[model.name] = model
-
-        self.readCustomCategoryInfo()
-
-    def readCustomCategoryInfo(self) -> None:
-        """
-        Reads the custom model category
-        """
-        #Looking for plugins
-        self.plugins = list(self.custom_models.values())
-        plugin_list = []
-        for name, plug in self.custom_models.items():
-            self.models[name] = plug
-            plugin_list.append([name, True])
-        if plugin_list:
-            self.master_category_dict[CATEGORY_CUSTOM] = plugin_list
-        # Adding plugins classified as structure factor to 'CATEGORY_STRUCTURE' list
-        if CATEGORY_STRUCTURE in self.master_category_dict:
-            plugin_structure_list = [
-                [name, True] for name, plug in self.custom_models.items()
-                if plug.is_structure_factor
-                and [name, True] not in self.master_category_dict[CATEGORY_STRUCTURE]
-            ]
-            if plugin_structure_list:
-                self.master_category_dict[CATEGORY_STRUCTURE].extend(plugin_structure_list)
+        """ Generate default Dataset 1D/2D for the given model. Delegated to FittingModel. """
+        self.fit_model.createDefaultDataset()
 
     def regenerateModelDict(self) -> None:
-        """
-        Regenerates self.by_model_dict which has each model name as the
-        key and the list of categories belonging to that model
-        along with the enabled mapping
-        """
-        self.by_model_dict = defaultdict(list)
-        master_category_list_iterator = self.master_category_dict.copy()
-        for category in master_category_list_iterator:
-            for (model, enabled) in master_category_list_iterator[category]:
-                if model not in MODELS:
-                    logging.warning(f"The model {model} is no longer available in sasmodels. It will be ignored.")
-                    self.master_category_dict[category].remove([model, enabled])
-                    continue
-                self.by_model_dict[model].append(category)
-                self.model_enabled_dict[model] = enabled
+        """ Delegated to FittingModel. """
+        self.fit_model.regenerateModelDict()
 
     def addBackgroundToModel(self, model: QtGui.QStandardItemModel) -> None:
         """
@@ -2073,29 +2051,11 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
         model.item(last_row, 4).setEditable(False)
         model.item(last_row,0).setData('scale', role=QtCore.Qt.UserRole)
 
-    def addWeightingToData(self, data: Data1D | Data2D) -> Data1D | Data2D:
-        """
-        Adds weighting contribution to fitting data
-        """
-        if not self.data_is_loaded:
-            # no weighting for theories (dy = 0)
-            return data
-        new_data = copy.deepcopy(data)
-        # Send original data for weighting
-        weight = FittingUtilities.getWeight(data=data, is2d=self.is2D, flag=self.weighting)
-        if self.is2D:
-            new_data.err_data = weight
-        else:
-            new_data.dy = weight
-
-        return new_data
-
     def updateQRange(self) -> None:
         """
         Updates Q Range display
         """
-        if self.data_is_loaded:
-            self.q_range_min, self.q_range_max, self.npts = self.logic.computeDataRange()
+        self.fit_model.updateQRange()
         # set Q range labels on the main tab
         self.lblMinRangeDef.setText(GuiUtils.formatNumber(self.q_range_min, high=True))
         self.lblMaxRangeDef.setText(GuiUtils.formatNumber(self.q_range_max, high=True))
@@ -2153,63 +2113,16 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
         """
         Setting model parameters into QStandardItemModel based on selected model
         """
-        name = model_name
-        kernel_module = None
-        if self.cbCategory.currentText() == CATEGORY_CUSTOM:
-            # custom kernel load requires full path
-            name = os.path.join(find_plugins_dir(), model_name+".py")
-        try:
-            kernel_module = generate.load_kernel_module(name)
-        except ModuleNotFoundError:
-            pass
-        except FileNotFoundError:
-            # can happen when name attribute not the same as actual filename
-            pass
-
-        if kernel_module is None:
-            # mismatch between "name" attribute and actual filename.
-            curr_model = self.models[model_name]
-            filename = getattr(curr_model, 'filename', None)
-            if filename is None:
-                logger.error("Can't find the model file for %s", model_name)
-                return
-            name, _ = os.path.splitext(os.path.basename(filename))
-            try:
-                kernel_module = generate.load_kernel_module(name)
-            except ModuleNotFoundError as ex:
-                logger.error("Can't find the model "+ str(ex))
-                return
-
-        if hasattr(kernel_module, 'model_info'):
-            # for sum/multiply models
-            self.logic.model_parameters = kernel_module.model_info.parameters
-
-        elif hasattr(kernel_module, 'parameters'):
-            # built-in and custom models
-            info = modelinfo.make_model_info(kernel_module)
-            self.logic.model_parameters = info.parameters
-
-        elif hasattr(kernel_module, 'Model') and hasattr(kernel_module.Model, "_model_info"):
-            # this probably won't work if there's no model_info, but just in case
-            self.logic.model_parameters = kernel_module.Model._model_info.parameters
-        else:
-            # no parameters - default to blank table
-            msg = f"No parameters found in model '{model_name}'."
-            logger.warning(msg)
-            self.logic.model_parameters = modelinfo.ParameterTable([])
-
-        # Instantiate the current sasmodel
-        self.logic.kernel_module = self.models[model_name]()
-
-        # Change the model name to a monicker
-        self.logic.kernel_module.name = self.modelName()
+        is_plugin = self.cbCategory.currentText() == CATEGORY_CUSTOM
+        if not self.fit_model.loadKernel(model_name, is_plugin):
+            return
 
         # Explicitly add scale and background with default values
         with self.undo_stack.suppressed():
             self.addScaleToModel(self._model_model)
             self.addBackgroundToModel(self._model_model)
 
-        self.logic.shell_names = self.shellNamesList()
+        self.logic.shell_names = self.fit_model.shellNamesList()
 
         # Add heading row
         FittingUtilities.addHeadingRowToModel(self._model_model, model_name)
@@ -2229,17 +2142,7 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
         if structure_factor is None or structure_factor=="None":
             return
 
-        product_params = None
-        kernel_module = self.models[structure_factor]()
-
-        if self.logic.kernel_module is None:
-            self.logic.kernel_module = kernel_module
-            # Structure factor is the only selected model; build it and show all its params
-            self.logic.kernel_module.name = self.modelName()
-            s_params = self.logic.kernel_module._model_info.parameters
-        else:
-            # Assure we only have one volfraction shown
-            s_params, product_params = self._volfraction_hack(kernel_module)
+        s_params, product_params = self.fit_model.addStructureFactor(structure_factor)
 
         # Add heading row
         FittingUtilities.addHeadingRowToModel(self._model_model, structure_factor)
@@ -2265,52 +2168,6 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
 
             # Since this all happens after shells are dealt with and we've inserted rows, fix this counter
             self._n_shells_row += len(prod_rows)
-
-    def _volfraction_hack(self, s_kernel: Any) -> tuple[modelinfo.ParameterTable, modelinfo.ParameterTable | None]:
-        """
-        Only show volfraction once if it appears in both P and S models.
-        Issues SV:1280, SV:1295, SM:219, SM:199, SM:101
-        """
-        from sasmodels.product import RADIUS_MODE_ID, STRUCTURE_MODE_ID, VOLFRAC_ID
-
-        product_params = None
-        p_kernel = self.logic.kernel_module
-        # need to reset multiplicity to get the right product
-        if p_kernel.is_multiplicity_model:
-            p_kernel.multiplicity = p_kernel.multiplicity_info.number
-
-        self.logic.kernel_module = MultiplicationModel(p_kernel, s_kernel)
-        # Modify the name to correspond to shown items
-        self.logic.kernel_module.name = self.modelName()
-
-        # TODO: set model layout in sasmodels
-        info = self.logic.kernel_module._model_info
-        p_info = p_kernel._model_info
-        s_info = s_kernel._model_info
-
-        def par_index(info, key):
-            for k, p in enumerate(info.parameters.kernel_parameters):
-                if p.id == key:
-                    return k
-            return -1
-        p_volfrac_id = par_index(p_info, VOLFRAC_ID)
-        s_volfrac_id = par_index(s_info, VOLFRAC_ID)
-        s_pars = s_info.parameters.kernel_parameters[:]
-        if p_volfrac_id >= 0 and s_volfrac_id >= 0:
-            del s_pars[s_volfrac_id]
-
-        er_mode_id = par_index(info, RADIUS_MODE_ID)
-        interaction_mode_id = par_index(info, STRUCTURE_MODE_ID)
-        extras = []
-        if interaction_mode_id >= 0:
-            extras.append(info.parameters.kernel_parameters[interaction_mode_id])
-        if (er_mode_id >= 0):
-            extras.append(info.parameters.kernel_parameters[er_mode_id])
-
-        s_params = modelinfo.ParameterTable(s_pars)
-        product_params = modelinfo.ParameterTable(extras)
-
-        return (s_params, product_params)
 
     def haveParamsToFit(self) -> bool:
         """
@@ -2507,7 +2364,7 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
         """
         if self.data_is_loaded:
             if not fitted_data.name:
-                name = self.nameForFittedData(self.data.name)
+                name = self.fit_model.nameForFittedData(self.data.name)
                 fitted_data.title = name
                 fitted_data.name = name
                 fitted_data.filename = name
@@ -2515,7 +2372,7 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
             self.updateModelIndex(fitted_data)
         else:
             if not fitted_data.name:
-                name = self.nameForFittedData(self.logic.kernel_module.id)
+                name = self.fit_model.nameForFittedData(self.logic.kernel_module.id)
             else:
                 name = fitted_data.name
             fitted_data.title = name
@@ -2529,7 +2386,7 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
         """
         Update a QStandardModelIndex containing model data
         """
-        name = self.nameFromData(fitted_data)
+        name = self.fit_model.nameFromData(fitted_data)
         # Make this a line if no other defined
         if hasattr(fitted_data, 'symbol') and fitted_data.symbol is None:
             fitted_data.symbol = 'Line'
@@ -2540,7 +2397,7 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
         """
         Create a QStandardModelIndex containing model data
         """
-        name = self.nameFromData(fitted_data)
+        name = self.fit_model.nameFromData(fitted_data)
         # TODO: Temporary Hack to fix NaNs in generated theory data
         #  This is usually from GSC models that are calculated outside the Q range they were created for
         #  The 'remove_nans_in_data' should become its own function in a data utility class, post-6.0.0 release.
@@ -2556,19 +2413,6 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
         Reset the theory item based on the data explorer update
         """
         self.theory_item = item
-
-    def nameFromData(self, fitted_data: Data1D | Data2D) -> str:
-        """
-        Return name for the dataset. Terribly impure function.
-        """
-        if fitted_data.name is None:
-            name = self.nameForFittedData(self.logic.data.name)
-            fitted_data.title = name
-            fitted_data.name = name
-            fitted_data.filename = name
-        else:
-            name = fitted_data.name
-        return name
 
     def methodCalculateForData(self) -> Any:
         '''return the method for data calculation'''
@@ -2811,7 +2655,7 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
         fitted_data.symbol = "Line"
 
         # Modify fitted_data with weighting
-        weighted_data = self.addWeightingToData(fitted_data)
+        weighted_data = self.fit_model.addWeightingToData(fitted_data)
 
         self.createNewIndex(weighted_data)
 
@@ -2848,7 +2692,7 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
             # reread the category file and repopulate the combo
             self.cbCategory.blockSignals(True)
             self.cbCategory.clear()
-            self.readCategoryInfo()
+            self.fit_model.readCategoryInfo()
             self.initializeCategoryCombo()
 
             # Scroll back to the original index in Categories
@@ -2879,20 +2723,6 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
         Simple state update of the current column widths in the  param list
         """
         self.lstParamHeaderSizes[index] = new_size
-
-    def shellNamesList(self) -> list[str]:
-        """
-        Returns list of names of all multi-shell parameters
-        E.g. for sld[n], radius[n], n=1..3 it will return
-        [sld1, sld2, sld3, radius1, radius2, radius3]
-        """
-        multi_names = [p.name[:p.name.index('[')] for p in self.logic.model_parameters.iq_parameters if '[' in p.name]
-        top_index = self.logic.kernel_module.multiplicity_info.number
-        shell_names = []
-        for i in range(1, top_index+1):
-            for name in multi_names:
-                shell_names.append(name+str(i))
-        return shell_names
 
     def enableStructureFactorControl(self, structure_factor: str | None) -> None:
         """
@@ -3473,30 +3303,12 @@ class FittingWidget(QtWidgets.QWidget, Ui_FittingWidgetUI):
             self.magnetism_widget.has_magnet_error_column = False
 
     def _get_parameter_dict(self, kernel_module=None) -> dict:
-        """Return ``{param_name: float_value}`` for all current kernel params.
-
-        Values are read from ``kernel_module`` (defaults to the live kernel
-        module) so a pre-fit snapshot can be captured from
-        ``kernel_module_copy``.
-        """
-        if kernel_module is None:
-            kernel_module = self.logic.kernel_module
-        if kernel_module is None:
-            return {}
-        # Use the expanded parameter dict rather than kernel_parameters:
-        # vector parameters of multiplicity models are listed there under
-        # their unexpanded names (e.g. "sld[n]"), which getParam rejects.
-        return dict(kernel_module.params)
+        """``{param_name: value}`` of ``kernel_module`` (default: the live kernel). Delegated to FittingModel."""
+        return self.fit_model.parameterDict(kernel_module)
 
     def _get_fit_options_dict(self) -> dict:
-        """Return current fit options as a dict (for undo command capture)."""
-        return {
-            'q_range_min': self.q_range_min,
-            'q_range_max': self.q_range_max,
-            'npts': self.npts,
-            'log_points': self.log_points,
-            'weighting': self.weighting,
-        }
+        """Current fit options as a dict (for undo command capture). Delegated to FittingModel."""
+        return self.fit_model.fitOptions()
 
     def _get_smearing_state_dict(self) -> dict:
         """Return current smearing state as a dict (for undo command capture)."""
