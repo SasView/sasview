@@ -4,6 +4,7 @@ scales only show up then."""
 import logging
 import warnings
 
+import matplotlib
 import numpy as np
 import pytest
 from matplotlib.backend_bases import MouseEvent
@@ -22,6 +23,7 @@ from sas.refactored_plotting.PlotModifiers import (
 )
 from sas.refactored_plotting.Renderers import (
     DATA_TAB,
+    DEFAULT_COLOUR_MAP,
     FIT_TAB,
     NO_DATA_COLOUR,
     RenderContext,
@@ -217,6 +219,12 @@ class ImageModifierTest:
         _, context = draw_image(self.INTENSITY, [ModifierColormap("viridis")])
         assert context.mappables[0].get_cmap().name == "viridis"
         assert tuple(cell_colours(context)[2, 0]) == to_rgba(NO_DATA_COLOUR)
+
+    def test_colour_map_options_are_matplotlibs(self):
+        options = ModifierColormap.options()
+        assert options[0] == DEFAULT_COLOUR_MAP
+        assert sorted(options) == sorted(matplotlib.colormaps)
+        assert {"viridis", "gray_r"} <= set(options)
 
     def test_linear_scale_shows_the_values_that_log_cant(self):
         _, context = draw_image(self.INTENSITY, [ModifierColourScale("linear")])

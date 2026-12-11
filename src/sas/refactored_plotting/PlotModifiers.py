@@ -1,14 +1,20 @@
 from abc import ABC, abstractmethod
 from typing import ClassVar, Literal, get_args
 
+from matplotlib import colormaps
+
 from sas.refactored_plotting.PlotKinds import PlotKind
-from sas.refactored_plotting.Renderers import ColourScale, RenderContext, colour_map, set_colour_scale
+from sas.refactored_plotting.Renderers import (
+    DEFAULT_COLOUR_MAP,
+    ColourScale,
+    RenderContext,
+    colour_map,
+    set_colour_scale,
+)
 
 LineStyleType = Literal['solid', 'dotted', 'dashed', 'dashdot']
 # TODO: This should probably be an RGB value. The current value is just a placeholder.
 ColourType = Literal['red', 'green', 'blue']
-# The first one is the colour map that plots have without a modifier.
-ColourMapType = Literal['jet', 'viridis', 'plasma', 'inferno', 'magma', 'cividis', 'gray', 'hot', 'coolwarm']
 
 class PlotModifier(ABC):
     # The kinds of plot that the modifier can change. It is left out for plots of other kinds.
@@ -87,11 +93,11 @@ class ModifierLinecolor(PlotModifier):
 class ModifierColormap(PlotModifier):
     applies_to = frozenset({PlotKind.IMAGE})
 
-    def __init__(self, colour_map_name: ColourMapType):
+    def __init__(self, colour_map_name: str):
         self.colour_map_name = colour_map_name
 
     @property
-    def modifier_value(self) -> ColourMapType:
+    def modifier_value(self) -> str:
         return self.colour_map_name
 
     @property
@@ -104,7 +110,10 @@ class ModifierColormap(PlotModifier):
 
     @staticmethod
     def options() -> list[str]:
-        return get_args(ColourMapType)
+        """The names of matplotlib's colour maps, reversed ones (ending in '_r') included, in alphabetical order after
+        the one that plots have without a modifier."""
+        others = sorted((name for name in colormaps if name != DEFAULT_COLOUR_MAP), key=str.lower)
+        return [DEFAULT_COLOUR_MAP, *others]
 
 
 

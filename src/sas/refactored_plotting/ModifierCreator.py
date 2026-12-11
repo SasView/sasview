@@ -35,7 +35,7 @@ class ModifierCreator(QDialog):
         self.modifierComboBox = QComboBox()
         self.modifierComboBox.currentTextChanged.connect(self.onChangeModifier)
 
-        for key in self.candidate_modifiers:
+        for key in self.candidate_modifiers.keys():
             self.modifierComboBox.addItem(key)
 
         self.createButton = QPushButton("Create")
