@@ -36,6 +36,24 @@ Or, in the *Data Explorer* click the button *Load Data*, then select one or more
 The name of each loaded file will be listed in the *Data Explorer*. Clicking the
 empty triangle symbol alongside will display any available metadata read from the file.
 
+Loading a folder reads all the files inside it, but not those in subfolders.
+Also, no hidden files with names starting with a dot are loaded.
+
+Files are read in the background, leaving SasView responsive while they load.
+The data from each file appears in the *Data Explorer* as soon as that file has
+been read, and the progress bar in the status bar shows how many files have been
+read so far. If you load more files before the previous ones are done, they are
+loaded afterwards, in the order you chose them.
+
+If some files or folders can't be loaded, a message is shown, listing each problem with
+the file. You can keep working while the message is open, and the same list is
+written to the *Log Explorer*.
+
+If you exit SasView while a file is being read or a fit is running, SasView
+waits for that file to finish, stops the fit, and then closes. Files not yet read
+are not loaded. While it waits, a *Closing SasView* message is shown; click
+*Quit now* to close straight away without waiting.
+
 .. ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ
 
 The handy menu

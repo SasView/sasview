@@ -1,10 +1,26 @@
 import logging
 import time
 import traceback
+from weakref import WeakSet
 
 from sas.sascalc.data_util.calcthread import CalcThread
 
 logger = logging.getLogger(__name__)
+
+# Every fit, so quitting can stop them all. A WeakSet, so fits that are no longer used get deleted.
+_fits: WeakSet = WeakSet()
+
+
+def stop_all_fits() -> None:
+    """Ask every fit to stop at its next check for interruption."""
+    for fit in list(_fits):
+        fit.stop()
+
+
+def fits_idle() -> bool:
+    """True if no fit is running or waiting to run."""
+    return not any(fit.isrunning() for fit in list(_fits))
+
 
 def map_getattr(classInstance, classFunc, *args):
     """
@@ -38,7 +54,8 @@ class FitThread(CalcThread):
                  pars=None,
                  completefn=None,
                  updatefn=None,
-                 yieldtime=0.03,
+                 # No need to yield, since Python switches threads by itself
+                 yieldtime=0.0,
                  worktime=0.03,
                  reset_flag=False):
         CalcThread.__init__(self,
@@ -56,6 +73,7 @@ class FitThread(CalcThread):
         self.updatefn = updatefn
         #Relative error desired in the sum of squares.
         self.reset_flag = reset_flag
+        _fits.add(self)
 
     def isquit(self):
         """
