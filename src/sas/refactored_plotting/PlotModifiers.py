@@ -1,13 +1,25 @@
 from abc import ABC, abstractmethod
-from typing import Literal, get_args
+from typing import ClassVar, Literal, get_args
 
-from matplotlib.axes import Axes
+from matplotlib import colormaps
+
+from sas.refactored_plotting.PlotKinds import PlotKind
+from sas.refactored_plotting.Renderers import (
+    DEFAULT_COLOUR_MAP,
+    ColourScale,
+    RenderContext,
+    colour_map,
+    set_colour_scale,
+)
 
 LineStyleType = Literal['solid', 'dotted', 'dashed', 'dashdot']
 # TODO: This should probably be an RGB value. The current value is just a placeholder.
 ColourType = Literal['red', 'green', 'blue']
 
 class PlotModifier(ABC):
+    # The kinds of plot that the modifier can change. It is left out for plots of other kinds.
+    applies_to: ClassVar[frozenset[PlotKind]]
+
     @abstractmethod
     def __init__(self, value):
         pass
@@ -23,8 +35,8 @@ class PlotModifier(ABC):
         pass
 
     @abstractmethod
-    def modify_axes(self, axes: Axes):
-        pass
+    def apply(self, context: RenderContext):
+        """Change what has been drawn in one figure of the plot."""
 
     @staticmethod
     @abstractmethod
@@ -33,6 +45,8 @@ class PlotModifier(ABC):
 
 
 class ModifierLinestyle(PlotModifier):
+    applies_to = frozenset({PlotKind.LINE})
+
     def __init__(self, line_style: LineStyleType):
         self.line_style = line_style
 
@@ -44,8 +58,8 @@ class ModifierLinestyle(PlotModifier):
     def explorer_item_name(self) -> str:
         return f"Line Style: {self.line_style}"
 
-    def modify_axes(self, axes: Axes):
-        axes.get_lines()[-1].set_linestyle(self.modifier_value)
+    def apply(self, context: RenderContext):
+        context.lines[-1].set_linestyle(self.modifier_value)
 
     @staticmethod
     def options() -> list[str]:
@@ -54,6 +68,8 @@ class ModifierLinestyle(PlotModifier):
 
 
 class ModifierLinecolor(PlotModifier):
+    applies_to = frozenset({PlotKind.LINE})
+
     def __init__(self, line_colour: ColourType):
         self.line_colour = line_colour
 
@@ -65,8 +81,8 @@ class ModifierLinecolor(PlotModifier):
     def explorer_item_name(self) -> str:
         return f"Line Colour: {self.line_colour}"
 
-    def modify_axes(self, axes: Axes):
-        axes.get_lines()[-1].set_color(self.modifier_value)
+    def apply(self, context: RenderContext):
+        context.lines[-1].set_color(self.modifier_value)
 
     @staticmethod
     def options() -> list[str]:
@@ -75,21 +91,49 @@ class ModifierLinecolor(PlotModifier):
 
 
 class ModifierColormap(PlotModifier):
-    def __init__(self, colour: ColourType):
-        self.colour = colour
+    applies_to = frozenset({PlotKind.IMAGE})
+
+    def __init__(self, colour_map_name: str):
+        self.colour_map_name = colour_map_name
 
     @property
-    def modifier_value(self) -> ColourType:
-        return self.colour
+    def modifier_value(self) -> str:
+        return self.colour_map_name
 
     @property
     def explorer_item_name(self) -> str:
-        return f"Plot Colour: {self.colour}"
+        return f"Colour Map: {self.colour_map_name}"
 
-    def modify_axes(self, axes: Axes):
-        raise NotImplementedError("Color map is not implemented for plots.")
+    def apply(self, context: RenderContext):
+        for mappable in context.mappables:
+            mappable.set_cmap(colour_map(self.modifier_value))
 
     @staticmethod
     def options() -> list[str]:
-        return get_args(ColourType)
+        """The names of matplotlib's colour maps, reversed ones (ending in '_r') included, in alphabetical order after
+        the one that plots have without a modifier."""
+        others = sorted((name for name in colormaps if name != DEFAULT_COLOUR_MAP), key=str.lower)
+        return [DEFAULT_COLOUR_MAP, *others]
 
+
+
+class ModifierColourScale(PlotModifier):
+    applies_to = frozenset({PlotKind.IMAGE})
+
+    def __init__(self, colour_scale: ColourScale):
+        self.colour_scale = colour_scale
+
+    @property
+    def modifier_value(self) -> ColourScale:
+        return self.colour_scale
+
+    @property
+    def explorer_item_name(self) -> str:
+        return f"Colour Scale: {self.colour_scale}"
+
+    def apply(self, context: RenderContext):
+        set_colour_scale(context, self.modifier_value)
+
+    @staticmethod
+    def options() -> list[str]:
+        return get_args(ColourScale)
