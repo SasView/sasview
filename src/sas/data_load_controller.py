@@ -1,5 +1,35 @@
 """
 Background loading of data files for the data explorer.
+
+Each call to :meth:`DataLoadController.submit` (one "Load data" action or one drag and drop) becomes a
+*request*: the list of files and folders the user picked, plus the state needed to load them and report back.
+
+How a request is handled:
+
+1. **Queued.** Requests run one at a time, in the order they were submitted. ``submit`` puts the new request
+   at the end of the queue and starts it straight away if nothing else is loading.
+2. **Started.** ``_startNextRequest`` makes it the active request and hands :func:`run_request` to a
+   ``QThreadPool`` that has a single thread.
+3. **Worker thread** (:func:`run_request`). First lists the files to load: folders are expanded to the
+   files they contain (see :func:`sas.data_load_discovery.expand_paths`), then ``files_listed`` is emitted.
+   Then each file is read with the sasdata ``Importer`` and ``file_done`` is emitted with what it produced.
+   Finally ``worker_done`` is emitted, whatever happened.
+4. **GUI thread.** The data manager may only be touched from the GUI thread, so the measurements read by the
+   worker are added there. They are added ``INSERT_BATCH_SIZE`` at a time, and the event loop runs between
+   batches, so a file with hundreds of measurements doesn't freeze the window.
+5. **Finished.** Once the worker is done and everything it read has been added, ``request_finished`` is
+   emitted once with a :class:`~sas.data_load_discovery.LoadResult`, and the next queued request starts.
+
+The worker can read files faster than the GUI adds their measurements. To keep memory bounded, at most
+``MAX_UNAPPLIED_FILES`` read files may be waiting to be added: the worker takes a *backlog slot* (a
+semaphore) before reading each file and the GUI gives it back once the file's measurements have been added.
+
+Cancelling sets the request's ``cancel`` event. The worker checks it between files, so the file being read
+when the user cancels is still read and added. Python threads can't be stopped from outside.
+
+The worker and the GUI communicate only through queued Qt signals, so every method of the controller runs
+on the GUI thread. The only state shared with the worker is a request's ``cancel`` event and
+``backlog_slots`` semaphore, both of which are thread-safe.
 """
 
 import itertools
@@ -11,7 +41,6 @@ from functools import partial
 
 from PySide6.QtCore import QObject, Qt, QThreadPool, QTimer, Signal, Slot
 
-import sasdata.data_io.importers  # noqa: F401
 from sasdata.data import SasMeasurement
 from sasdata.data_io.importer import Importer
 
@@ -27,20 +56,22 @@ from sas.data_manager import NewDataManager as DataManager
 
 logger = logging.getLogger(__name__)
 
-# How many parsed files the worker may get ahead of the GUI before it waits.
+# How many read files the worker may get ahead of the GUI before it waits.
 MAX_UNAPPLIED_FILES = 4
 # How many measurements are added to the data manager per event-loop turn.
 INSERT_BATCH_SIZE = 20
-# How often a worker waiting for a credit checks for cancellation.
-_CREDIT_POLL_SECONDS = 0.1
+# How often a worker waiting for a backlog slot checks for cancellation.
+_SLOT_POLL_SECONDS = 0.1
 
 
-def _new_credits() -> threading.BoundedSemaphore:
+def _new_backlog_slots() -> threading.BoundedSemaphore:
     return threading.BoundedSemaphore(MAX_UNAPPLIED_FILES)
 
 
 @dataclass
 class _FileBatch:
+    """The measurements read from one file that haven't been added to the data manager yet."""
+
     path: str
     measurements: deque[SasMeasurement]
     added: int = 0
@@ -48,20 +79,23 @@ class _FileBatch:
 
 @dataclass
 class LoadRequest:
-    """A request's state."""
+    """One submit() call: what the user asked to load, and how far loading has got."""
 
     id: int
-    paths: list[str]
+    paths: list[str]  # the files and folders as the user picked them
+    # Set to ask the worker to stop before the next file.
     cancel: threading.Event = field(default_factory=threading.Event)
-    credits: threading.BoundedSemaphore = field(default_factory=_new_credits)
-    total: int | None = None
-    attempted: int = 0
-    loaded_files: int = 0
-    added: int = 0
-    diagnostics: list[LoadDiagnostic] = field(default_factory=list)
-    skipped: bool = False
-    worker_done: bool = False
-    pending: deque[_FileBatch] = field(default_factory=deque)
+    # Limits how many read files may wait to be added. The worker takes a slot before reading a file and the
+    # GUI releases it once the file has been dealt with. Bounded, so releasing a slot twice raises.
+    backlog_slots: threading.BoundedSemaphore = field(default_factory=_new_backlog_slots)
+    total: int | None = None  # number of files to read; None until the worker has listed them
+    attempted: int = 0  # files whose import finished, failures included
+    loaded_files: int = 0  # files from which at least one measurement was added
+    added: int = 0  # measurements added to the data manager
+    diagnostics: list[LoadDiagnostic] = field(default_factory=list)  # problems, reported at the end
+    skipped: bool = False  # cancellation meant some files were never read
+    worker_done: bool = False  # the worker has emitted worker_done
+    pending: deque[_FileBatch] = field(default_factory=deque)  # read by the worker, not yet added
 
     def result(self, outcome: LoadOutcome) -> LoadResult:
         return LoadResult(
@@ -77,8 +111,13 @@ class LoadRequest:
 
 
 class _WorkerSignals(QObject):
-    discovered = Signal(int, object, object)  # request id, files, diagnostics
+    """Signals the worker emits. They are connected as queued, so the slots run on the GUI thread."""
+
+    # The folders have been expanded and the list of files to read is known.
+    files_listed = Signal(int, object, object)  # request id, files, diagnostics
+    # One file has been read, successfully or not.
     file_done = Signal(int, str, object, object)  # request id, path, measurements, diagnostics
+    # The worker has finished, normally or not. Always emitted, exactly once.
     worker_done = Signal(int, bool)  # request id, skipped
 
 
@@ -88,26 +127,26 @@ def _describe(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {message}" if message else type(exc).__name__
 
 
-def _acquire(credits: threading.BoundedSemaphore, cancel: threading.Event) -> bool:
-    """Wait for a credit."""
+def _wait_for_slot(slots: threading.BoundedSemaphore, cancel: threading.Event) -> bool:
+    """Wait until the GUI has room for another file. Returns False if cancelled while waiting."""
     while not cancel.is_set():
-        if credits.acquire(timeout=_CREDIT_POLL_SECONDS):
+        if slots.acquire(timeout=_SLOT_POLL_SECONDS):
             return True
     return False
 
 
 def run_request(req: LoadRequest, signals: _WorkerSignals) -> None:
-    """The worker: discover and parse the files."""
+    """Runs on the worker thread: list the files to load, then read them one by one."""
     skipped = False
     try:
-        if req.cancel.is_set():  # cancelled after dispatch, before starting
+        if req.cancel.is_set():  # cancelled after it was started, before the thread picked it up
             skipped = True
             return
         files, diagnostics, complete = expand_paths(req.paths, req.cancel)
         skipped = not complete
-        signals.discovered.emit(req.id, files, diagnostics)
+        signals.files_listed.emit(req.id, files, diagnostics)
         for path in files:
-            if req.cancel.is_set() or not _acquire(req.credits, req.cancel):
+            if req.cancel.is_set() or not _wait_for_slot(req.backlog_slots, req.cancel):
                 skipped = True
                 break
             try:
@@ -126,7 +165,7 @@ def run_request(req: LoadRequest, signals: _WorkerSignals) -> None:
 
 
 class DataLoadController(QObject):
-    """Loads files in the background, one at a time"""
+    """Loads files in the background, one request at a time. See the module docstring for the details."""
 
     request_started = Signal(int, object)  # id, paths
     request_progress = Signal(int, int, object)  # id, attempted, total (None while scanning)
@@ -145,7 +184,7 @@ class DataLoadController(QObject):
 
         self._signals = _WorkerSignals(self)
         queued = Qt.ConnectionType.QueuedConnection
-        self._signals.discovered.connect(self._onDiscovered, queued)
+        self._signals.files_listed.connect(self._onFilesListed, queued)
         self._signals.file_done.connect(self._onFileDone, queued)
         self._signals.worker_done.connect(self._onWorkerDone, queued)
 
@@ -163,7 +202,7 @@ class DataLoadController(QObject):
             return None
         req = LoadRequest(next(self._ids), paths)
         self._queue.append(req)
-        self._dispatchNext()
+        self._startNextRequest()
         return req.id
 
     def cancelAll(self) -> None:
@@ -195,12 +234,13 @@ class DataLoadController(QObject):
         if req is not None:
             while req.pending:
                 req.pending.popleft()
-                req.credits.release()
+                req.backlog_slots.release()
             self._finaliseIfDone(req)
 
-    # Request lifecycle
+    # Running requests: everything below runs on the GUI thread
 
-    def _dispatchNext(self):
+    def _startNextRequest(self):
+        """Start the oldest queued request, unless one is already running."""
         if self._active is not None or not self._queue:
             return
         req = self._active = self._queue.popleft()
@@ -214,7 +254,8 @@ class DataLoadController(QObject):
         return None
 
     @Slot(int, object, object)
-    def _onDiscovered(self, req_id: int, files: list[str], diagnostics: list[LoadDiagnostic]):
+    def _onFilesListed(self, req_id: int, files: list[str], diagnostics: list[LoadDiagnostic]):
+        """The number of files is known, so progress can be shown as a fraction from now on."""
         req = self._activeRequest(req_id)
         if req is None:
             return
@@ -225,21 +266,23 @@ class DataLoadController(QObject):
 
     @Slot(int, str, object, object)
     def _onFileDone(self, req_id: int, path: str, measurements: list, diagnostics: list[LoadDiagnostic]):
+        """Queue the file's measurements to be added, or release its slot straight away if there are none."""
         req = self._activeRequest(req_id)
         if req is None:
             return
-        took_credit = path != LOADER_PATH
+        # An unexpected worker error is reported under LOADER_PATH; no slot was taken for it.
+        took_slot = path != LOADER_PATH
         if self._shutting_down:
-            if took_credit:
-                req.credits.release()
+            if took_slot:
+                req.backlog_slots.release()
             return
         req.diagnostics.extend(diagnostics)
-        if took_credit:
+        if took_slot:
             req.attempted += 1
             self.request_progress.emit(req.id, req.attempted, req.total)
         if not measurements:
-            if took_credit:
-                req.credits.release()
+            if took_slot:
+                req.backlog_slots.release()
             return
         req.pending.append(_FileBatch(path, deque(measurements)))
         if not self._insert_timer.isActive():
@@ -271,7 +314,7 @@ class DataLoadController(QObject):
             if not batch.measurements:
                 req.pending.popleft()
                 req.loaded_files += batch.added > 0
-                req.credits.release()
+                req.backlog_slots.release()
         if req.pending:
             self._insert_timer.start()
         else:
@@ -307,4 +350,4 @@ class DataLoadController(QObject):
         if result.needs_report:
             logger.warning("\n".join([result.summary(), *map(str, result.diagnostics)]))
         self.request_finished.emit(result)
-        self._dispatchNext()
+        self._startNextRequest()

@@ -94,7 +94,11 @@ class LoadResult:
 
 def expand_paths(paths: list[str], cancel: threading.Event) -> tuple[list[str], list[LoadDiagnostic], bool]:
     """
-    Turn the user's selection into the ordered list of files to import.
+    Turn the user's selection into the ordered list of files to hand to the importer.
+
+    Files are kept as they are. Folders are replaced by the files directly inside them (see
+    :func:`_scan_folder`). Nothing is opened or checked for a known format here; that is the importer's job.
+    Paths that don't exist or can't be read are reported as diagnostics.
 
     :return: the files, the diagnostics, and whether discovery completed (False only if ``cancel`` was seen).
     """
@@ -122,7 +126,12 @@ def expand_paths(paths: list[str], cancel: threading.Event) -> tuple[list[str], 
 
 
 def _scan_folder(folder: str, cancel: threading.Event, files: list[str], diagnostics: list[LoadDiagnostic]) -> bool:
-    """Append the folder's eligible files to ``files``. Returns False if cancelled."""
+    """
+    List the files directly inside ``folder`` and append them, sorted by name, to ``files``.
+
+    Subfolders and hidden files (names starting with ".") are left out, and links are followed. Whether a file
+    is in a format SasView can read is not checked here. Returns False if cancelled.
+    """
     found = []
     try:
         with os.scandir(folder) as entries:

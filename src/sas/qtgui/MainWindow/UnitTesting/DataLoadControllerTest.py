@@ -273,12 +273,12 @@ class DataLoadControllerTest:
 
         assert result.outcome is LoadOutcome.CANCELLED
         # A bounded semaphore would have raised on an extra release; none may be missing either
-        assert requests[0].credits._value == 2
+        assert requests[0].backlog_slots._value == 2
         assert max(unapplied) <= 2
         assert names(data_manager)[-1] == "f3.2"  # the file being parsed at cancel is kept
 
         (again,) = wait_finished(qtbot, recorder, controller.submit(paths[:4]))
-        assert again.outcome is LoadOutcome.SUCCESS and requests[1].credits._value == 2
+        assert again.outcome is LoadOutcome.SUCCESS and requests[1].backlog_slots._value == 2
 
     def testFilesWithoutMeasurementsDoNotStall(self, qtbot, controller, recorder, importer, tmp_path,
                                               monkeypatch):
@@ -455,6 +455,7 @@ class NewDataExplorerLoadTest:
         assert QApplication.activeModalWidget() is None
         assert report.textFormat() == Qt.TextFormat.PlainText
         assert report.text() == f"1 path(s) could not be loaded\n\n{missing[0]}: Not found"
+        assert report.detailedText() == ""  # nothing left out, so no "Show Details..." button
 
         # With the report open, more files can be loaded and another failure gets its own report
         good = importer.add(tmp_path / "good.txt", [fake_measurement("good")])

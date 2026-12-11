@@ -37,6 +37,7 @@ class FakeImporter:
         self.results: dict[str, tuple[list, list[str]]] = {}
         self.gates: dict[str, threading.Event] = {}
         self.calls: list[str] = []
+        # The threads import_data ran on, so tests can check that importing never happens on the GUI thread.
         self.threads: set[threading.Thread] = set()
 
     def add(self, path: Path, measurements=(), errors=(), gated=False) -> str:
@@ -187,7 +188,7 @@ def quit_while_parsing(s: Scenario, finish):
 
 
 def quit_with_pending_insertions(s: Scenario, finish):
-    """Shutdown drops results not yet inserted, returns every credit and finalises once. The quit comes from
+    """Shutdown drops results not yet inserted, returns every backlog slot and finalises once. The quit comes from
     an observer of the data manager, so it also happens in the middle of an insertion batch."""
     s.loader_module.INSERT_BATCH_SIZE = 3
     paths = [s.file(f"many{i}.txt", count=200) for i in range(3)]
@@ -209,7 +210,7 @@ def quit_with_pending_insertions(s: Scenario, finish):
         req = requests[0]
         s.observations.update(rows=len(entries), outcomes=s.outcomes, requests=len(requests))
         s.check(len(entries) == s.observations["rows_at_shutdown"], "rows added after shutdown")
-        s.check(req.credits._value == s.loader_module.MAX_UNAPPLIED_FILES, "credits not all released")
+        s.check(req.backlog_slots._value == s.loader_module.MAX_UNAPPLIED_FILES, "backlog slots not all released")
         s.check(s.outcomes == ["SHUTDOWN"] and len(requests) == 1, "request didn't finalise once as SHUTDOWN")
         s.check(s.closes == 1, "didn't close once")
         finish()

@@ -48,7 +48,8 @@ perspectives: dict[str, None | Perspective] = {
 class NewDataExplorer(QWidget):
     new_perspective = Signal(object)
 
-    # Offset for import report errors, so they don't hide each other.
+    # Each import report is a separate window. When one is already open, the next is placed this much lower and
+    # to the right of it, so it doesn't cover the earlier one exactly.
     REPORT_OFFSET = QPoint(24, 24)
 
     def __init__(self, data_manager: DataManager, loader: DataLoadController, parent: QWidget | None = ...) -> None:

@@ -44,6 +44,7 @@ class DataExplorerImportReport(QMessageBox):
         lines = [str(diagnostic) for diagnostic in result.diagnostics]
         listed = lines[: self.MAX_LISTED]
         if len(lines) > len(listed):
+            # Only a long list is cut short; the full list is then under "Show Details..."
             listed.append(f"… and {len(lines) - len(listed)} more (see details)")
+            self.setDetailedText("\n".join(lines))
         self.setText(result.summary() + "\n\n" + "\n".join(listed))
-        self.setDetailedText("\n".join(lines))
