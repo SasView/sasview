@@ -6,9 +6,10 @@ import warnings
 
 import numpy as np
 import pytest
+from matplotlib.backend_bases import MouseEvent
 from matplotlib.backends.backend_agg import FigureCanvasAgg
-from matplotlib.collections import QuadMesh
-from matplotlib.colors import LogNorm, Normalize, to_rgba
+from matplotlib.collections import PolyCollection, QuadMesh
+from matplotlib.colors import LogNorm, to_rgba
 from matplotlib.figure import Figure
 
 from sas.refactored_plotting.ModifierCreator import ModifierCreator
@@ -26,7 +27,6 @@ from sas.refactored_plotting.Renderers import (
     RenderContext,
     check_plottable,
     renderer_for,
-    resolve_norm,
 )
 from sas.refactored_plotting.UnitTesting.plot_test_data import example_2d, measurement_1d, measurement_2d
 
@@ -49,6 +49,10 @@ def draw_image(intensity, modifiers=()) -> tuple[Figure, RenderContext]:
     return draw(measurement_2d(QX, QY, intensity), modifiers=modifiers)
 
 
+def is_linear(context: RenderContext) -> bool:
+    return not isinstance(context.mappables[0].norm, LogNorm)
+
+
 def limits(context: RenderContext) -> tuple[float, float]:
     return context.mappables[0].norm.vmin, context.mappables[0].norm.vmax
 
@@ -56,7 +60,14 @@ def limits(context: RenderContext) -> tuple[float, float]:
 def cell_colours(context: RenderContext) -> np.ndarray:
     """The colour each cell is drawn in, in the layout of the image."""
     mesh = context.mappables[0]
-    return mesh.to_rgba(mesh.get_array()).reshape(*context.images[0].z.shape, 4)
+    return mesh.to_rgba(mesh.get_array())
+
+
+def value_under_cursor(context: RenderContext, x: float, y: float):
+    """The value that the toolbar shows for the cell under the cursor at the given position."""
+    canvas_x, canvas_y = context.axes.transData.transform((x, y))
+    event = MouseEvent("motion_notify_event", context.axes.figure.canvas, canvas_x, canvas_y)
+    return context.mappables[0].get_cursor_data(event)
 
 
 class PlotKindTest:
@@ -75,28 +86,6 @@ class PlotKindTest:
     def test_empty_example_files_are_rejected(self, filename):
         with pytest.raises(PlotError, match="no data points"):
             check_plottable(example_2d(filename))
-
-
-class ResolveNormTest:
-    def norm(self, values, scale):
-        norm, effective = resolve_norm(np.ma.masked_invalid(values), scale)
-        return type(norm), (norm.vmin, norm.vmax), effective
-
-    def test_log_uses_the_positive_values(self):
-        assert self.norm([-5.0, 0.0, 0.1, 100.0, NAN], "log") == (LogNorm, (0.1, 100.0), "log")
-
-    def test_linear_uses_all_the_values(self):
-        assert self.norm([-5.0, 0.0, 0.1, 100.0, NAN], "linear") == (Normalize, (-5.0, 100.0), "linear")
-
-    def test_log_without_positive_values_is_linear(self):
-        assert self.norm([-5.0, 0.0], "log") == (Normalize, (-5.0, 0.0), "linear")
-
-    def test_single_value_gets_a_range(self):
-        assert self.norm([4.0, 4.0], "log") == (LogNorm, (0.4, 40.0), "log")
-        assert self.norm([4.0, 4.0], "linear") == (Normalize, (2.0, 6.0), "linear")
-        assert self.norm([0.0], "linear") == (Normalize, (-0.5, 0.5), "linear")
-        # one positive value among values that a log scale can't show
-        assert self.norm([-1.0, 0.0, 4.0], "log") == (LogNorm, (0.4, 40.0), "log")
 
 
 class ImageRendererTest:
@@ -122,17 +111,18 @@ class ImageRendererTest:
         assert tuple(colours[0, 0]) != to_rgba(NO_DATA_COLOUR)
 
     @pytest.mark.parametrize("intensity, expected_limits", [
-        (np.zeros((3, 2)), (-0.5, 0.5)),
+        # matplotlib widens a range without width
+        (np.zeros((3, 2)), (-0.1, 0.1)),
         (np.array([[-1.0, -2.0], [-3.0, -4.0], [-5.0, -6.0]]), (-6.0, -1.0)),
     ])
     def test_image_without_positive_values_is_linear(self, intensity, expected_limits):
         figure, context = draw_image(intensity)
-        assert type(context.mappables[0].norm) is Normalize and limits(context) == expected_limits
+        assert is_linear(context) and limits(context) == expected_limits
         assert LINEAR_FALLBACK in context.colorbar.ax.get_ylabel()
 
     def test_constant_image(self):
         _, context = draw_image(np.full((3, 2), 4.0))
-        assert limits(context) == (0.4, 40.0)
+        assert limits(context) == (3.6, 4.4)
 
     def test_image_without_values(self):
         figure, context = draw_image(np.full((3, 2), NAN))
@@ -142,10 +132,62 @@ class ImageRendererTest:
         ModifierColourScale("linear").apply(context)
         ModifierColormap("viridis").apply(context)
 
-    def test_binned_image_says_so(self):
+    def test_grid_with_axis_vectors(self):
+        intensity = np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
+        _, context = draw(measurement_2d([1.0, 2.0], [10.0, 20.0, 30.0], intensity))
+        mesh, = context.mappables
+        assert isinstance(mesh, QuadMesh)
+        # the intensity is stored as I[ix, iy], and drawn with the rows being Qy
+        np.testing.assert_array_equal(mesh.get_array(), intensity.T)
+        assert value_under_cursor(context, 2.0, 10.0) == 4.0
+
+    def test_curved_mesh_is_drawn_as_it_is(self):
+        qx, qy = np.meshgrid(np.linspace(-1, 1, 6), np.linspace(-1, 1, 6))
+        _, context = draw(measurement_2d(qx + 0.1 * qy**2, qy + 0.1 * qx**2, np.ones((6, 6))))
+        assert isinstance(context.mappables[0], QuadMesh)
+
+    def test_points_off_a_grid_are_averaged_in_hexagons(self):
+        points = [(0.0, 0.0, value) for value in range(5)] + [(1.0, 1.0, value) for value in range(10, 15)]
+        _, context = draw(measurement_2d(*np.array(points).T))
+        hexagons, = context.mappables
+        assert isinstance(hexagons, PolyCollection) and not isinstance(hexagons, QuadMesh)
+        assert sorted(np.ma.masked_invalid(hexagons.get_array()).compressed()) == [2.0, 12.0]
+
+    def test_points_on_a_grid_are_drawn_as_a_grid(self):
+        qx, qy = np.meshgrid([1.0, 2.0, 3.0], [10.0, 20.0])
+        intensity = np.array([[1.0, 2.0, 3.0], [4.0, NAN, 6.0]])
+        order = [4, 0, 5, 2, 1, 3]
+        _, context = draw(measurement_2d(qx.ravel()[order], qy.ravel()[order], intensity.ravel()[order]))
+        mesh, = context.mappables
+        assert isinstance(mesh, QuadMesh)
+        np.testing.assert_array_equal(mesh.get_array().filled(NAN), intensity)
+
+    @pytest.mark.parametrize("filename, shape", [
+        ("P123_D2O_10_percent.dat", (100, 100)),
+        ("33837rear_2D_1.75_16.5_NIST.dat", (150, 150)),
+        ("33837rear_2D_1.75_16.5_NXcanSAS_v3.h5", (150, 150)),
+    ])
+    def test_example_files_on_a_grid(self, filename, shape):
+        _, context = draw(example_2d(filename))
+        mesh, = context.mappables
+        assert isinstance(mesh, QuadMesh) and mesh.get_array().shape == shape
+
+    def test_example_file_off_a_grid(self):
         _, context = draw(example_2d("SILIC010_noheader_3col.DAT"))
-        note, = (text.get_text() for text in context.axes.texts)
-        assert note.startswith("binned for display, 64 × 64")
+        hexagons, = context.mappables
+        assert isinstance(hexagons, PolyCollection) and not isinstance(hexagons, QuadMesh)
+        assert len(context.axes.texts) == 0
+
+    def test_mesh_with_points_without_a_position_is_drawn_as_points(self):
+        qx = QX.copy()
+        qx[0, 0] = NAN
+        _, context = draw(measurement_2d(qx, QY, np.ones((3, 2))))
+        assert not isinstance(context.mappables[0], QuadMesh)
+
+    def test_points_without_a_position_are_no_data(self):
+        figure, context = draw(measurement_2d([NAN, NAN], [0.0, 1.0], [1.0, 2.0]))
+        assert context.mappables == [] and len(figure.axes) == 1
+        assert [text.get_text() for text in context.axes.texts] == ["No data to display"]
 
     def test_fit_of_an_image_is_left_out_and_logged(self, caplog):
         image = measurement_2d(QX, QY, np.ones((3, 2)))
@@ -157,31 +199,15 @@ class ImageRendererTest:
         assert message.startswith("image: the fit isn't shown")
         assert len(context.mappables) == 1
 
-    def test_image_on_a_grid_has_no_note(self):
-        _, context = draw_image(np.ones((3, 2)))
-        assert len(context.axes.texts) == 0
-
     def test_readout(self):
         intensity = np.array([[1.0, -2.0], [0.0, 10.0], [NAN, 100.0]])
         _, context = draw_image(intensity)
-        readout = context.axes.format_coord
-        assert readout(1.0, 10.0) == "Qx=1 Ang^-1, Qy=10 Ang^-1, I=1 cm^-1"
-        # the outer edge of the image
-        assert readout(2.5, 35.0) == "Qx=2.5 Ang^-1, Qy=35 Ang^-1, I=100 cm^-1"
-        # the real value, also where the log scale can't show it
-        assert readout(2.0, 10.0).endswith("I=-2 cm^-1")
-        assert readout(1.0, 30.0).endswith("no data")
-        assert readout(3.0, 10.0) == "Qx=3 Ang^-1, Qy=10 Ang^-1"
-
-    def test_readout_of_a_binned_image(self):
-        points = []
-        for value, (qx, qy) in enumerate([(0, 0), (0.5, 0), (1, 0), (0, 0.5), (1, 0.5), (0, 1), (0.5, 1), (1, 1)]):
-            points += [(qx, qy, value + offset) for offset in (0.0, 1.0, 2.0, 3.0, 4.0)]
-        _, context = draw(measurement_2d(*np.array(points).T))
-        readout = context.axes.format_coord
-        assert readout(0.0, 0.0).endswith("I=2 cm^-1 (bin mean)")
-        assert readout(0.5, 0.5).endswith("I≈5.5 cm^-1 (interpolated)")
-        assert context.axes.texts[0].get_text() == "binned for display, 3 × 3; empty cells interpolated"
+        assert context.axes.format_coord(1.0, 10.0) == "Qx=1 Å⁻¹, Qy=10 Å⁻¹"
+        # matplotlib adds the value of the cell under the cursor: the real value, also where the log scale can't show it
+        assert value_under_cursor(context, 1.0, 10.0) == 1.0
+        assert value_under_cursor(context, 2.0, 10.0) == -2.0
+        assert np.ma.is_masked(value_under_cursor(context, 1.0, 30.0))
+        assert value_under_cursor(context, 3.0, 10.0) is None
 
 
 class ImageModifierTest:
@@ -194,7 +220,7 @@ class ImageModifierTest:
 
     def test_linear_scale_shows_the_values_that_log_cant(self):
         _, context = draw_image(self.INTENSITY, [ModifierColourScale("linear")])
-        assert type(context.mappables[0].norm) is Normalize and limits(context) == (-2.0, 100.0)
+        assert is_linear(context) and limits(context) == (-2.0, 100.0)
         colours = cell_colours(context)
         assert tuple(colours[0, 1]) != to_rgba(NO_DATA_COLOUR)
         assert tuple(colours[2, 0]) == to_rgba(NO_DATA_COLOUR)
@@ -210,7 +236,7 @@ class ImageModifierTest:
 
     def test_log_scale_on_an_image_without_positive_values(self):
         _, context = draw_image(np.zeros((3, 2)), [ModifierColourScale("linear"), ModifierColourScale("log")])
-        assert type(context.mappables[0].norm) is Normalize
+        assert is_linear(context)
         assert LINEAR_FALLBACK in context.colorbar.ax.get_ylabel()
 
     def test_linear_scale_is_not_called_a_fallback(self):
