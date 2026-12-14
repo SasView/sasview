@@ -5,6 +5,7 @@ import numpy
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from sas.qtgui.Perspectives.Fitting.AssociatedComboBox import AssociatedComboBox
+from sas.qtgui.Perspectives.Fitting.FittingCalc import getWeight  # noqa: F401 (re-exported)
 from sas.qtgui.Plotting.PlotterData import Data1D, Data2D, DataRole
 from sas.sascalc.fit.expression import check_constraints
 
@@ -669,37 +670,6 @@ def plotPolydispersities(model):
 
 def binary_encode(i, digits):
     return [i >> d & 1 for d in range(digits)]
-
-
-def getWeight(data, is2d, flag=None):
-    """
-    Received flag and compute error on data.
-    :param flag: flag to transform error of data.
-    """
-    weight = None
-    if data is None:
-        return []
-    if is2d:
-        if not hasattr(data, 'err_data'):
-            return []
-        dy_data = data.err_data
-        data = data.data
-    else:
-        if not hasattr(data, 'dy'):
-            return []
-        dy_data = data.dy
-        data = data.y
-
-    if flag == 0:
-        weight = numpy.ones_like(data)
-    elif flag == 1:
-        weight = dy_data
-    elif flag == 2:
-        weight = numpy.sqrt(numpy.abs(data))
-    elif flag == 3:
-        weight = numpy.abs(data)
-
-    return weight
 
 
 def getRelativeError(data, is2d, flag=None):
