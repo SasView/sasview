@@ -23,6 +23,6 @@ uncertainties
 
 # not build-dependencies but important for developers
 build   # build is special: it doesn't get listed in build-system.requires but is needed
-pip-licenses
+pip-licenses==6.0.1
 pre-commit
 -r requirements-test.txt
