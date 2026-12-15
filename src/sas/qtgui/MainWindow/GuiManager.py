@@ -6,7 +6,7 @@ import webbrowser
 from typing import cast
 
 from packaging.version import Version
-from PySide6.QtCore import QLocale, Qt, Slot
+from PySide6.QtCore import QLocale, Qt, QTimer, Slot
 from PySide6.QtGui import QStandardItem, QTextCursor
 from PySide6.QtWidgets import (
     QDialog,
@@ -15,8 +15,11 @@ from PySide6.QtWidgets import (
     QMdiSubWindow,
     QMessageBox,
     QProgressBar,
+    QPushButton,
     QTabWidget,
     QTextBrowser,
+    QVBoxLayout,
+    QWidget,
 )
 from shiboken6 import isValid
 from twisted.internet import reactor
@@ -31,6 +34,8 @@ import sas.qtgui.Utilities.GuiUtils as GuiUtils
 import sas.qtgui.Utilities.ObjectLibrary as ObjectLibrary
 import sas.system.version
 from sas import config
+from sas.data_load_controller import DataLoadController
+from sas.data_load_discovery import LoadOutcome, LoadResult
 from sas.data_manager import NewDataManager, TrackedData
 from sas.qtgui.Calculators.DataOperationUtilityPanel import DataOperationUtilityPanel
 from sas.qtgui.Calculators.DensityPanel import DensityPanel
@@ -44,6 +49,7 @@ from sas.qtgui.MainWindow.CategoryManager import CategoryManager
 from sas.qtgui.MainWindow.PackageGatherer import PackageGatherer
 from sas.qtgui.MainWindow.WelcomePanel import WelcomePanel
 from sas.qtgui.Perspectives.Corfunc.CorfuncPerspective import CorfuncWindow
+from sas.qtgui.Perspectives.Fitting.FitThread import fits_idle, stop_all_fits
 from sas.qtgui.Perspectives.Fitting.FittingPerspective import FittingWindow
 from sas.qtgui.Perspectives.Invariant.InvariantPerspective import InvariantWindow
 from sas.qtgui.Perspectives.Inversion.InversionPerspective import InversionWindow
@@ -62,7 +68,7 @@ from sas.qtgui.Utilities.MuMag.MuMag import MuMag
 from sas.qtgui.Utilities.NewVersion.NewVersionAvailable import get_current_release_version
 from sas.qtgui.Utilities.OrientationViewer.OrientationViewer import show_orientation_viewer
 from sas.qtgui.Utilities.PluginManager import PluginManager
-from sas.qtgui.Utilities.Preferences.PreferencesPanel import PreferencesPanel
+from sas.qtgui.Utilities.Preferences.PreferencesPanel import PreferencesPanel, restart_main
 from sas.qtgui.Utilities.Reports.ReportDialog import ReportDialog
 from sas.qtgui.Utilities.ResultPanel import ResultPanel
 from sas.qtgui.Utilities.SASBDB.sasbdb_loader import load_downloaded_dataset
@@ -79,6 +85,37 @@ from sas.system.version import __release_date__ as SASVIEW_RELEASE_DATE
 from sas.system.version import __version__ as SASVIEW_VERSION
 
 logger = logging.getLogger(__name__)
+
+# How often (in ms) quitting checks whether loading and fitting have stopped.
+QUIT_POLL_MS = 50
+
+
+class ClosingDialog(QDialog):
+    """
+    Shown while quitting waits for loading and fitting to stop. Application-modal, so no new work can be
+    started meanwhile. Its one button quits without waiting; Esc does nothing.
+    """
+
+    def __init__(self, parent: QWidget, quit_now):
+        # No close button in the title bar: the only way out is "Quit now"
+        flags = Qt.WindowType.Dialog | Qt.WindowType.CustomizeWindowHint | Qt.WindowType.WindowTitleHint
+        super().__init__(parent, flags)
+        self.setWindowTitle("Closing SasView")
+        self.setWindowModality(Qt.WindowModality.ApplicationModal)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        busy = QProgressBar(self)
+        busy.setRange(0, 0)
+        busy.setTextVisible(False)
+        self.quit_button = QPushButton("Quit now", self)
+        self.quit_button.setToolTip("Quit without waiting. Files still being read are not loaded.")
+        self.quit_button.clicked.connect(quit_now)
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel("Waiting for loading and fitting to stop…", self))
+        layout.addWidget(busy)
+        layout.addWidget(self.quit_button, 0, Qt.AlignmentFlag.AlignRight)
+
+    def reject(self):
+        """Esc would only hide the dialog and lift its modality; quitting goes on regardless."""
 
 
 class GuiManager:
@@ -114,6 +151,9 @@ class GuiManager:
         self._data_manager.new_plot.connect(self.new_plot_window)
         self._data_manager.removed_plot.connect(self.removed_plot)
         self._data_manager.replace_plot.connect(self.replace_plot)
+
+        # Loads data files in the background for the data explorer
+        self.setupDataLoader()
 
         # Create action triggers
         self.addTriggers()
@@ -181,7 +221,7 @@ class GuiManager:
         # Add FileDialog widget as docked - Perspectives must be loaded to ensure default perspective is shown
         # self.filesWidget = DataExplorerWindow(self._parent, self, manager=self._data_manager)
         # TODO: Is this a good opportunity to change this name? dataExplorer would be better I think.
-        self.filesWidget = NewDataExplorer(self._data_manager ,self._parent)
+        self.filesWidget = NewDataExplorer(self._data_manager, self._load_controller, self._parent)
         self.filesWidget.new_perspective.connect(self.new_perspective)
         ObjectLibrary.addObject('DataExplorer', self.filesWidget)
 
@@ -417,6 +457,49 @@ class GuiManager:
         self.progress.setTextVisible(True)
         self.progress.setVisible(False)
 
+    def setupDataLoader(self):
+        """
+        Create the background loader for data files
+        """
+        self._load_controller = DataLoadController(self._data_manager, self._parent)
+        self._load_controller.request_started.connect(self.onLoadStarted)
+        self._load_controller.request_progress.connect(self.onLoadProgress)
+        self._load_controller.request_finished.connect(self.onLoadFinished)
+        self._quit_finished = False
+        self._quit_draining = False
+        self._restart_requested = False
+        self._waiting_dialog: ClosingDialog | None = None
+
+    def onLoadStarted(self, request_id: int, paths: list[str]):
+        # Only names here
+        if len(paths) == 1:
+            what = os.path.basename(os.path.normpath(paths[0])) or paths[0]
+        else:
+            what = f"{len(paths)} items"
+        self.communicator.statusBarUpdateSignal.emit(f"Scanning {what}…")
+
+    def onLoadProgress(self, request_id: int, attempted: int, total: int | None):
+        if not total:
+            # Still scanning, or nothing to load: busy mode, without a percentage.
+            self.progress.setRange(0, 0)
+            self.progress.setTextVisible(False)
+            self.progress.setVisible(True)
+            return
+        # Discovery is done, so the number of files is known
+        self.communicator.statusBarUpdateSignal.emit(f"Loading {total} file(s): {attempted} read")
+        self.progress.setRange(0, 100)
+        self.progress.setTextVisible(True)
+        self.updateProgressBar(int(100 * attempted / total))
+
+    def onLoadFinished(self, result: LoadResult):
+        if result.outcome is LoadOutcome.SHUTDOWN:
+            return
+        self.communicator.statusBarUpdateSignal.emit(result.summary())
+
+        if self._load_controller.isSettled():
+            self.progress.setRange(0, 100)
+            self.updateProgressBar(-1)
+
 
     def fileWasRead(self, data):
         """
@@ -649,31 +732,92 @@ class GuiManager:
         return self.filesWidget.itemFromFilename(filename)
 
 
-    def quitApplication(self):
+    def quitApplication(self, restart: bool = False) -> bool:
         """
-        Close the reactor and exit nicely.
+        Close the reactor and exit nicely, then restart SasView if requested.
+
+        Returns True if the application may close now.
         """
+        if self._quit_finished:
+            return True
+        if self._quit_draining:
+            return False
+
         # Display confirmation messagebox
         quit_msg = "Are you sure you want to exit the application?"
 
         answer = hidable_dialog("Exit SasView", quit_msg, config.SHOW_EXIT_MESSAGE, parent=self._parent)
 
-        if answer.result:
+        if not answer.result:
+            return False
 
-            # Only set ask again on accepted quit, otherwise the user might
-            # never be able to leave SasView (@butlerpd might prefer this behaviour though)
-            config.SHOW_EXIT_MESSAGE = answer.ask_again
+        # Only set ask again on accepted quit, otherwise the user might
+        # never be able to leave SasView (@butlerpd might prefer this behaviour though)
+        config.SHOW_EXIT_MESSAGE = answer.ask_again
+        self._restart_requested = restart
 
-            # Close detached windows explicitly; owning them does not close them
-            self.workspace_manager.close_all_floating()
-
-            # save the paths etc.
-            self.saveCustomConfig()
-            self.communicator.closeSignal.emit()
-            reactor.callFromThread(reactor.stop)
+        if self._backgroundIdle():
+            self._finishQuit()
             return True
 
+        self._quit_draining = True
+        self._load_controller.shutdown()
+        stop_all_fits()
+        self._waiting_dialog = ClosingDialog(self._parent, self._quitNow)
+        self._waiting_dialog.show()
+        self.communicator.statusBarUpdateSignal.emit("SasView is closing")
+        # Not called directly: closing the window from within its own closeEvent would recurse.
+        QTimer.singleShot(QUIT_POLL_MS, self._closeWhenIdle)
         return False
+
+    def _backgroundIdle(self) -> bool:
+        return self._load_controller.isIdle() and fits_idle()
+
+    def _closeWhenIdle(self):
+        """Polled while quitting. Closes the window once the loader and the fits have stopped."""
+        if self._quit_finished:
+            return
+        # Again on every poll, in case a fit started after the quit began
+        stop_all_fits()
+        if not self._backgroundIdle():
+            QTimer.singleShot(QUIT_POLL_MS, self._closeWhenIdle)
+            return
+        self._finishQuit()
+        # closeEvent -> quitApplication() -> True, so the window is accepted this time
+        self._parent.close()
+
+    def _quitNow(self):
+        """
+        Quit without waiting. A thread can't be stopped from outside, and Qt waits for its thread pools when
+        they are destroyed at exit, so the process ends here rather than through the event loop.
+        """
+        if self._backgroundIdle():
+            self._closeWhenIdle()
+            return
+        logger.warning("Quitting without waiting for loading or fitting to stop")
+        self._finishQuit()
+        logging.shutdown()
+        os._exit(0)
+
+    def _finishQuit(self):
+        """The close sequence. Runs at most once: when the loader and the fits are idle, or on "Quit now"."""
+        if self._quit_finished:
+            return
+        self._quit_finished = True
+        if self._waiting_dialog is not None and isValid(self._waiting_dialog):
+            self._waiting_dialog.close()
+
+        # Close detached windows explicitly; owning them does not close them
+        self.workspace_manager.close_all_floating()
+
+        # save the paths etc.
+        self.saveCustomConfig()
+        self.communicator.closeSignal.emit()
+        reactor.callFromThread(reactor.stop)
+
+        if self._restart_requested:
+            # Replaces the process, so running threads don't matter
+            restart_main()
 
 
     def checkUpdate(self):

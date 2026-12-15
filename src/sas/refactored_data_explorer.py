@@ -1,8 +1,7 @@
 import logging
-import os.path
 from collections.abc import Iterator
 
-from PySide6.QtCore import Qt, Signal, Slot
+from PySide6.QtCore import QPoint, Qt, Signal, Slot
 from PySide6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDragMoveEvent, QDropEvent
 from PySide6.QtWidgets import (
     QComboBox,
@@ -16,14 +15,15 @@ from PySide6.QtWidgets import (
 )
 
 from sasdata.data import SasData
-from sasdata.data_io.importer import Importer
 from sasdata.data_io.importers import AsciiImporter
 
 from sas.ascii_dialog.dialog import AsciiDialog
 from sas.data_explorer_drop_hint import DropHint
-from sas.data_explorer_error_message import DataExplorerRemoveMessage
+from sas.data_explorer_error_message import DataExplorerImportReport, DataExplorerRemoveMessage
 from sas.data_explorer_filter_button import DataExplorerFilterButton
 from sas.data_explorer_tree import DataExplorerTree
+from sas.data_load_controller import DataLoadController
+from sas.data_load_discovery import LoadResult
 from sas.data_manager import NewDataManager as DataManager
 from sas.data_manager import isinstance_fix
 from sas.dummy_perspective import DummyPerspective
@@ -48,9 +48,16 @@ perspectives: dict[str, None | Perspective] = {
 class NewDataExplorer(QWidget):
     new_perspective = Signal(object)
 
-    def __init__(self, data_manager: DataManager, parent: QWidget | None = ...) -> None:
+    # Each import report is a separate window. When one is already open, the next is placed this much lower and
+    # to the right of it, so it doesn't cover the earlier one exactly.
+    REPORT_OFFSET = QPoint(24, 24)
+
+    def __init__(self, data_manager: DataManager, loader: DataLoadController, parent: QWidget | None = ...) -> None:
         super().__init__(parent)
         self._data_manager = data_manager
+        # The loader belongs to the main window, so loads carry on if this widget is hidden or destroyed.
+        self._loader = loader
+        self._loader.request_finished.connect(self._onRequestFinished)
         self.setAcceptDrops(True)
 
         self.layout = QVBoxLayout(self)
@@ -230,32 +237,20 @@ class NewDataExplorer(QWidget):
         if folder:
             self.loadPaths([folder])
 
-    def loadPaths(self, paths: list[str]):
-        """Load files and folders into the data manager. Anything that can't be
-        loaded is reported together at the end."""
-        if len(paths) == 0:
+    def loadPaths(self, paths: list[str]) -> int | None:
+        """Load files and folders into the data manager in the background. Returns the load request's id,
+        or None if nothing was requested. Problems are reported per request once it has finished."""
+        return self._loader.submit(paths)
+
+    @Slot(object)
+    def _onRequestFinished(self, result: LoadResult):
+        if not result.needs_report:
             return
-        clean_paths = self._get_files_from_directories(paths)
-        measurements, failures = Importer().import_data(clean_paths)
-        for measurement in measurements:
-            self._data_manager.add_data(measurement)
-
-        if failures:
-            message = "The following files could not be loaded:"
-            QMessageBox.critical(self, "Data Loading Error", f"{message}\n\n" + "\n".join(failures))
-            logging.warning(f"{message} " + "; ".join(failures))
-
-    @staticmethod
-    def _get_files_from_directories(paths):
-        new_paths = []
-        for path in paths:
-            if os.path.isdir(path):
-                with os.scandir(path) as entries:
-                    new_paths.extend(
-                        sorted(entry.path for entry in entries if entry.is_file() and not entry.name.startswith(".")))
-            elif os.path.isfile(path):
-                new_paths.append(path)
-        return new_paths
+        open_reports = [r for r in self.findChildren(DataExplorerImportReport) if r.isVisible()]
+        report = DataExplorerImportReport(self, result)
+        if open_reports:
+            report.move(open_reports[-1].pos() + self.REPORT_OFFSET)
+        report.show()
 
     @staticmethod
     def _droppedPaths(event: QDragEnterEvent | QDragMoveEvent | QDropEvent) -> Iterator[str]:

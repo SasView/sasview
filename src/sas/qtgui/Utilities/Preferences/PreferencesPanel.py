@@ -160,8 +160,8 @@ class PreferencesPanel(QDialog, Ui_preferencesUI):
             msgBox = QMessageBox(QMessageBox.Information, "", message, QMessageBox.Yes|QMessageBox.No)
             msgBox.show()
             if msgBox.exec() == QMessageBox.Yes:
-                self.parent.guiManager.quitApplication()
-                restart_main()
+                # Restarts once the application has really quit
+                self.parent.guiManager.quitApplication(restart=True)
         self._reset_state()
 
     def _cancelStaging(self):
