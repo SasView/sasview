@@ -147,7 +147,7 @@ class MuMagLib:
 
 
         """
-        if not np.isfinite(A) or A < 0:
+        if not np.isfinite(A.value) or A.value < 0:
             raise FitFailure(f"A must be positive and finite; received A = {A}")
         # Get matrices from the input data
         n_data = len(trend.data)
