@@ -413,7 +413,7 @@ class MuMagLib:
         x_4 = x_3 + 0.5 * ((x_2 - x_3) ** 2 * (y_3 - y_1) + (x_1 - x_3) ** 2 * (y_2 - y_3)) \
               / ((x_2 - x_3) * (y_3 - y_1) + (x_1 - x_3) * (y_2 - y_3))
 
-        lower_bound = max(0.0, min(x_1, x_3))
+        lower_bound = max(Quantity(0, x_1.units), min(x_1, x_3))
         upper_bound = max(x_1, x_3)
 
         if not lower_bound <= x_4 <= upper_bound:
@@ -421,10 +421,10 @@ class MuMagLib:
                 "Exchange stiffness refinement stopped: interpolated value "
                 "A=%s is outside the valid range [%s, %s]. Are the parameters correct?",
                 x_4,
-                max(0.0, min(x_1, x_3)),
+                max(Quantity(0, x_1.units), min(x_1, x_3)),
                 max(x_1, x_3),
             )
-            x_4 = max(0.0, min(x_1, x_3))
+            x_4 = max(Quantity(0, x_1.units), min(x_1, x_3))
             # Get the least squares data to return it and update plots
             refined_least_squared_data = least_squares_function(data, x_4)
         else:
@@ -446,10 +446,10 @@ class MuMagLib:
                         "Exchange stiffness refinement stopped: interpolated value "
                         "A=%s is outside the valid range [%s, %s]. Are the parameters correct?",
                         x_4,
-                        max(0.0, min(x_1, x_3)),
+                        max(Quantity(0, x_1.units), min(x_1, x_3)),
                         max(x_1, x_3),
                     )
-                    x_4 = max(0.0, min(x_1, x_3))
+                    x_4 = max(Quantity(0, x_1.units), min(x_1, x_3))
                 # Get the least squares data for the found best A value to return it and update plots
                 refined_least_squared_data = least_squares_function(data, x_4)
 
