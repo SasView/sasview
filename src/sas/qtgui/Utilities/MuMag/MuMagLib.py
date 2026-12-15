@@ -426,7 +426,7 @@ class MuMagLib:
             )
             x_4 = max(Quantity(0, x_1.units), min(x_1, x_3))
             # Get the least squares data to return it and update plots
-            refined_least_squared_data = least_squares_function(data, x_4)
+            refined_least_squared_data = least_squares_function(trend, x_4, max_q_index)
         else:
             for i in range(200):
                 convergence = np.abs((2 * (x_4 - x_3) / (x_4 + x_3)).value)
@@ -451,7 +451,7 @@ class MuMagLib:
                     )
                     x_4 = max(Quantity(0, x_1.units), min(x_1, x_3))
                 # Get the least squares data for the found best A value to return it and update plots
-                refined_least_squared_data = least_squares_function(data, x_4)
+                refined_least_squared_data = least_squares_function(data, x_4, max_q_index)
 
         return refined_least_squared_data
 
