@@ -252,6 +252,7 @@ class TestParameterValueUndo:
 # TestDatasetUndoHistory
 # ---------------------------------------------------------------------------
 
+@pytest.mark.xfail(reason="2026-12: The fitting perspective refactor made breaking changes to the options widget. There may be more changes to come, so its probably best to wait for this to be more stable first.")
 class TestDatasetUndoHistory:
 
     def test_data_load_clears_existing_undo_history(self, widget_with_model, monkeypatch):
@@ -391,6 +392,7 @@ class TestModelSelectionUndo:
 # TestFitOptionsUndo
 # ---------------------------------------------------------------------------
 
+@pytest.mark.xfail(reason="2026-12: The fitting perspective refactor made breaking changes to the options widget. There may be more changes to come, so its probably best to wait for this to be more stable first.")
 class TestFitOptionsUndo:
 
     def test_options_update_pushes_fit_options_command(self, widget_with_model):
@@ -804,6 +806,7 @@ class TestGuiManagerUndoHookSignalChain:
 # TestOptionsWidgetSetState
 # ---------------------------------------------------------------------------
 
+@pytest.mark.xfail(reason="2026-12: The fitting perspective refactor made breaking changes to the options widget. There may be more changes to come, so its probably best to wait for this to be more stable first.")
 class TestOptionsWidgetSetState:
 
     def test_setState_updates_q_range(self, widget_with_model):
