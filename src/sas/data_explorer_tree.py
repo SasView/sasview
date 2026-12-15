@@ -203,7 +203,11 @@ class DataExplorerTree(QTreeWidget):
         view_data = len(self.currentTrackedData) == 1 and isinstance(self.currentTrackedData[0], SasData)
         make_trend = len(self.currentTrackedData) > 1 and all([isinstance_fix(datum, SasData) for datum in self.currentTrackedData])
         plot = len(self.currentTrackedData) == 1 and isinstance_fix(self.currentTrackedDatum, SasData)
-        create_modifier = len(self.currentTrackedData) == 1 and isinstance(self.currentTrackedDatum, TrackedPlot)
+        create_modifier = (
+            len(self.currentTrackedData) == 1
+            and isinstance(self.currentTrackedDatum, TrackedPlot)
+            and self.currentTrackedDatum.kind is not None
+        )
         menu = DataExplorerMenu(self, self._data_manager, send_to, view_data, make_trend, plot, create_modifier)
         action = menu.exec(QCursor.pos())
         # Result will be None if the user exited the menu without selecting anything.
@@ -228,12 +232,12 @@ class DataExplorerTree(QTreeWidget):
             case "plot":
                 self._data_explorer.onPlot()
             case "create_modifier":
-                dialog = ModifierCreator()
+                plot = cast(TrackedPlot, self.currentTrackedDatum)
+                dialog = ModifierCreator(plot.kind)
                 modifier_result = dialog.exec()
                 if modifier_result == QDialog.DialogCode.Accepted:
                     modifier = dialog.proposed_modifier
                     self._data_manager.add_data(modifier)
-                    plot = cast(TrackedPlot, self.currentTrackedDatum)
                     self._data_manager.make_association(plot, modifier)
                     plot.update_plot()
 

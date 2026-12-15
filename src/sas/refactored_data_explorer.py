@@ -15,7 +15,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from sasdata.data import SasData
 from sasdata.data_io.importer import Importer
 from sasdata.data_io.importers import AsciiImporter
 
@@ -30,6 +29,8 @@ from sas.dummy_perspective import DummyPerspective
 from sas.qtgui.Perspectives.Inversion.InversionWidget import InversionWidget
 from sas.qtgui.Utilities.MuMag.MuMag import MuMag
 from sas.refactored import Perspective, TrackedPlot
+from sas.refactored_plotting.PlotKinds import PlotError
+from sas.refactored_plotting.Renderers import check_plottable
 
 # TODO: Eventually, the values (should) never be None.
 # FIXME: Linter is complaining about DummyPew
@@ -206,15 +207,16 @@ class NewDataExplorer(QWidget):
     @Slot()
     def onPlot(self):
         to_plot = self.tree_view.currentTrackedDatum
-        if isinstance(to_plot, SasData):
-            plot_object = TrackedPlot(self._data_manager)
-            self._data_manager.add_data(plot_object)
-            self._data_manager.make_association(plot_object, to_plot)
-            plot_object.update_plot()
-        else:
-            QMessageBox.critical(
-                self, "Plotting Error", "The selected item is not a data object. Only data objects can be plotted."
-            )
+        # Checked before the plot is created, so that a plot that can't be drawn isn't left in the data manager.
+        try:
+            check_plottable(to_plot)
+        except PlotError as err:
+            QMessageBox.critical(self, "Plotting Error", str(err))
+            return
+        plot_object = TrackedPlot(self._data_manager)
+        self._data_manager.add_data(plot_object)
+        self._data_manager.make_association(plot_object, to_plot)
+        plot_object.update_plot()
 
     @Slot()
     def onLoadFile(self):

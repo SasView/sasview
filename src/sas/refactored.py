@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QDialog, QWidget
 from sasdata.data import SasData, SasMeasurement
 from sasdata.dataset_types import DatasetType
 
+from sas.refactored_plotting.PlotKinds import PlotKind, plot_kind
 from sas.refactored_plotting.PlotModifiers import PlotModifier
 from sas.refactored_plotting.PlotWindow import PlotWindow
 
@@ -196,6 +197,11 @@ class TrackedPlot:
     @property
     def to_plot(self) -> SasMeasurement | None:
         return self._data_manager.get_association_of_type(self, SasMeasurement)
+
+    @property
+    def kind(self) -> PlotKind | None:
+        """The kind of plot this is, which depends on the data it shows. None while it doesn't show any."""
+        return plot_kind(self.to_plot) if self.to_plot else None
 
     @property
     def fit(self) -> TrackedFit | None:
