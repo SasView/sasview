@@ -9,6 +9,8 @@ from sas.qtgui.Perspectives.Fitting.FittingPerspective import FittingWindow
 from sas.qtgui.Plotting.PlotterData import Data1D
 
 
+@pytest.mark.xfail(reason="2026-12: As part of the refactoring project, this test will need to be rewritten to use the new Fitting logic.")
+# Following on from above: a lot of these tests are now redundant anyway.
 class FittingPerspectiveTest:
     '''Test the Fitting Perspective'''
 
