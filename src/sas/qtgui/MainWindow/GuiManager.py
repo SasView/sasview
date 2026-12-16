@@ -31,7 +31,8 @@ import sas.qtgui.Utilities.GuiUtils as GuiUtils
 import sas.qtgui.Utilities.ObjectLibrary as ObjectLibrary
 import sas.system.version
 from sas import config
-from sas.data_manager import NewDataManager, TrackedData
+from sas.data_items import PlotItem
+from sas.data_manager import NewDataManager
 from sas.qtgui.Calculators.DataOperationUtilityPanel import DataOperationUtilityPanel
 from sas.qtgui.Calculators.DensityPanel import DensityPanel
 from sas.qtgui.Calculators.KiessigPanel import KiessigPanel
@@ -73,6 +74,7 @@ from sas.qtgui.Utilities.SasviewLogger import setup_qt_logging
 from sas.qtgui.Utilities.WhatsNew.WhatsNew import WhatsNewWidget
 from sas.refactored import Perspective as NewPerspective
 from sas.refactored_data_explorer import NewDataExplorer
+from sas.refactored_plotting.PlotWindow import PlotWindow
 from sas.system import HELP_SYSTEM, web
 from sas.system.user import create_user_files_if_needed
 from sas.system.version import __release_date__ as SASVIEW_RELEASE_DATE
@@ -108,12 +110,9 @@ class GuiManager:
         # TODO: pull out all required methods from DataManager and reimplement
         # self._data_manager = DataManager()
         self._data_manager = NewDataManager()
-        self._data_manager.new_association.connect(self.handleNewAssociation)
-        self._data_manager.removed_perspective.connect(self.removed_perspective)
-        self._data_manager.new_perspective.connect(self.new_perspective)
-        self._data_manager.new_plot.connect(self.new_plot_window)
-        self._data_manager.removed_plot.connect(self.removed_plot)
-        self._data_manager.replace_plot.connect(self.replace_plot)
+        self._data_manager.item_added.connect(self.handleItemAdded)
+        self._data_manager.item_removed.connect(self.handleItemRemoved)
+        self._data_manager.item_changed.connect(self.handleItemChanged)
 
         # Create action triggers
         self.addTriggers()
@@ -145,13 +144,43 @@ class GuiManager:
         if self.WhatsNew.has_new_messages():
             self.actionWhatsNew()
 
-    def handleNewAssociation(self, datum1: TrackedData, datum2: TrackedData):
-        # If any perspectives have new data, then they need to be notified.
-        for perspective, other in ((datum1, datum2), (datum2, datum1)):
-            if isinstance(perspective, NewPerspective):
-                perspective.receive(other)
+    def handleItemAdded(self, item: object):
+        if isinstance(item, NewPerspective):
+            self.new_perspective(item)
 
-        self.filesWidget.tree_view.addAssociation(datum1, datum2)
+    def handleItemRemoved(self, item: object):
+        if isinstance(item, NewPerspective):
+            self.removed_perspective(item)
+        elif isinstance(item, PlotItem):
+            sub_window = self._plotSubWindow(item)
+            if sub_window is not None:
+                self._workspace.workspace.removeSubWindow(sub_window)
+
+    def handleItemChanged(self, item: object):
+        if isinstance(item, PlotItem):
+            self.showPlotItem(item)
+
+    def _plotSubWindow(self, plot: PlotItem) -> QMdiSubWindow | None:
+        """The open subwindow showing plot, if there is one."""
+        for sub_window in self._workspace.workspace.subWindowList():
+            widget = sub_window.widget()
+            if isinstance(widget, PlotWindow) and widget.plot_object is plot:
+                return sub_window
+        return None
+
+    def showPlotItem(self, plot: PlotItem):
+        """Show plot in its open subwindow, or in a new one if it has none."""
+        if not plot.data:
+            return
+        plot_window = PlotWindow(plot)
+        sub_window = self._plotSubWindow(plot)
+        if sub_window is None:
+            self.new_plot_window(plot_window)
+            return
+        old_plot_window = sub_window.widget()
+        sub_window.setWidget(plot_window)
+        old_plot_window.deleteLater()
+        plot_window.show()
 
 
     def info(self, type, value, tb):
@@ -266,22 +295,6 @@ class GuiManager:
                 self._workspace.workspace.removeSubWindow(sub_window)
                 break
 
-    @Slot(QTabWidget)
-    def removed_plot(self, to_remove: QTabWidget):
-        # TODO: This repeats the function before. Probably try to merge them together.
-        for sub_window in self._workspace.workspace.subWindowList():
-            if sub_window.widget() == to_remove:
-                self._workspace.workspace.removeSubWindow(sub_window)
-
-    @Slot(QTabWidget, QTabWidget)
-    def replace_plot(self, old: QTabWidget, new: QTabWidget):
-        for sub_window in self._workspace.workspace.subWindowList():
-            if sub_window.widget() is old:
-                sub_window.setWidget(new)
-                old.deleteLater()
-                new.show()
-
-
     @Slot(QMdiSubWindow)
     def current_window_perspective_changed(self, perspective_window: QMdiSubWindow | None):
         if perspective_window is not None and isinstance(perspective_window.widget(), NewPerspective):
@@ -291,7 +304,7 @@ class GuiManager:
 
     @Slot()
     def current_index_perspective_changed(self):
-        new_selected  = self.filesWidget.tree_view.currentTrackedDatum
+        new_selected  = self.filesWidget.tree_view.currentStoredItem
         if isinstance(new_selected, NewPerspective):
             # Need to find the sub window that contains that perspective
             sub_window_list: list[QMdiSubWindow] = self._workspace.workspace.subWindowList()
@@ -1695,7 +1708,7 @@ class GuiManager:
             raise AttributeError(msg)
 
         self.filesWidget.model.appendRow(new_item)
-        self._data_manager.add_data(new_datalist_item)
+        self._data_manager.register_item(None, new_datalist_item)
 
 
     def showPlotFromName(self, name):

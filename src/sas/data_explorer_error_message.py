@@ -21,12 +21,6 @@ class DataExplorerErrorMessage(QMessageBox):
             self.setText(full_error_msg)
 
 
-class DataExplorerRemoveMessage(DataExplorerErrorMessage):
-    base_error_message = "Some data could not be removed due to the following errors:\n"
-    def __init__(self, parent: QWidget, errors: list[ValueError]):
-        super().__init__(parent, errors)
-
-
 class DataExplorerImportMessage(DataExplorerErrorMessage):
     base_error_message = "Some data could not be imported due to the following errors:\n"
     def __init__(self, parent: QWidget, errors: list[ValueError]):

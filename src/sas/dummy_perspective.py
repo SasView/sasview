@@ -3,11 +3,10 @@ from typing import cast, override
 from PySide6.QtWidgets import QListWidget, QVBoxLayout, QWidget
 from qtpy.QtWidgets import QLabel
 
-from sasdata.data import SasData
-
+from sas.data_items import SasDataItem
 from sas.data_manager import NewDataManager as DataManager
-from sas.data_manager import TrackedData
 from sas.refactored import DataFormat, DataHandler, Perspective
+from sas.stored_item import StoredItem
 
 
 class DummyPerspective(Perspective):
@@ -29,12 +28,12 @@ class DummyPerspective(Perspective):
     @property
     @override
     def accepted_data(self) -> list[tuple[DataFormat, DataHandler]]:
-        return [(SasData, self.onSasData)]
+        return [(SasDataItem, self.onSasData)]
 
     @property
     @override
     def supports_multiple_data(self) -> bool:
         return True
 
-    def onSasData(self, datum: TrackedData):
-        self.data_list.addItem(cast(SasData, datum).name)
+    def onSasData(self, datum: StoredItem):
+        self.data_list.addItem(cast(SasDataItem, datum).display_name)

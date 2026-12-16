@@ -6,6 +6,7 @@ import numpy as np
 from sasdata.data import Quantity, SasMeasurement
 from sasdata.dataset_types import one_dim
 
+from sas.data_items import SasDataItem
 from sas.qtgui.Plotting.PlotterData import Data1D
 from sas.sascalc.pr.invertor import Invertor
 
@@ -36,14 +37,14 @@ class InversionLogic:
 
     @property
     def data_is_loaded(self) -> bool:
-        return self.parent.associatedSasMeasurement is not None
+        return self.parent.associatedDataItem is not None
 
     @property
     def data(self) -> SasMeasurement:
         """Return the SasMeasurement associated with the parent widget."""
         if not self.data_is_loaded:
             raise ValueError("No data has been loaded into Inversion.")
-        return cast(SasMeasurement, self.parent.associatedSasMeasurement)
+        return cast(SasMeasurement, cast(SasDataItem, self.parent.associatedDataItem).sas_data)
 
     def isLoadedData(self) -> bool:
         """Return whether data has been loaded into this logic instance."""
@@ -57,7 +58,7 @@ class InversionLogic:
         y = pr.iq(pr.out, x)
 
         fit = SasMeasurement(
-            f"Fit of {self.data.name}",
+            f"Curve fitted to {self.data.name}",
             {"Q": Quantity(x, self.data.abscissae.axes[0].units), "I": Quantity(y, self.data.ordinate.units)},
             one_dim,
         )

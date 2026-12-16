@@ -8,13 +8,13 @@ from matplotlib.figure import Figure
 from matplotlib.mathtext import MathTextParser
 from PySide6.QtWidgets import QDockWidget, QMainWindow, QTabWidget, QVBoxLayout, QWidget
 
-from sasdata.data import SasMeasurement
+from sasdata.data import SasData
 from sasdata.quantities.quantity import Quantity
 
 if TYPE_CHECKING:
-    from sas.refactored import TrackedFit, TrackedPlot
+    from sas.data_items import FitItem, PlotItem
 
-type Plottable = "SasMeasurement | TrackedFit"
+type Plottable = "SasData | FitItem"
 
 tab_name_dict = {0: "Data", 1: "Fit"}
 
@@ -93,7 +93,7 @@ class PlotWindow(QTabWidget):
     The application of modifiers onto plots is also managed in this class constructor.
     """
 
-    plot_object: "TrackedPlot"
+    plot_object: "PlotItem"
     tabs: list[FigureCanvasQTAgg]
     figures: list[Figure]
 
@@ -110,7 +110,7 @@ class PlotWindow(QTabWidget):
             print("white")
             dock_container.setStyleSheet("QMainWindow#" + name + " { background-color: white }")
 
-    def __init__(self, plot_object: "TrackedPlot", parent: QWidget | None = None):
+    def __init__(self, plot_object: "PlotItem", parent: QWidget | None = None):
         super().__init__(parent)
         self.plot_object = plot_object
         self.tabs = []
@@ -119,22 +119,22 @@ class PlotWindow(QTabWidget):
 
     @cached_property
     def tabCount(self) -> int:
-        if self.plot_object.to_plot and self.plot_object.fit:
+        if self.plot_object.data and self.plot_object.fit:
             # This may become 3 later if residuals are involved.
             return 2
-        elif self.plot_object.to_plot:
+        elif self.plot_object.data:
             return 1
         else:
             raise ValueError("There is nothing to plot!")
 
     def tabsForPlottable(self, tab: int) -> list[Plottable]:
-        assert self.plot_object.to_plot is not None
+        assert self.plot_object.data
         match tab:
             case 0:
-                return [self.plot_object.to_plot]
+                return [self.plot_object.data.get().sas_data]
             case 1:
-                assert self.plot_object.fit is not None
-                return [self.plot_object.to_plot, self.plot_object.fit]
+                assert self.plot_object.fit
+                return [self.plot_object.data.get().sas_data, self.plot_object.fit.get()]
             case _:
                 raise ValueError(f"The objects to be drawn in tab {tab} are not defined.")
 
@@ -153,17 +153,18 @@ class PlotWindow(QTabWidget):
             self.addTab(canvas_widget, tab_name(i))
             self.figures.append(figure)
 
-    def plot1d(self, data: SasMeasurement, axis: Axes, fit: "TrackedFit | None" = None):
+    def plot1d(self, data: SasData, axis: Axes, fit: "FitItem | None" = None):
         axis.set_title(data.name)
         axis.plot(data.abscissae.axes[0].value, data.ordinate.value, marker="o", linestyle="")
         axis.set_xlabel(axis_label(data.abscissae.axes[0]))
         axis.set_ylabel(axis_label(data.ordinate))
         axis.set_yscale("log")
         axis.set_xscale("log")
-        if fit:
-            axis.plot(fit.fit.abscissae.axes[0].value, fit.fit.ordinate.value)
+        if fit and fit.curve:
+            curve = fit.curve.get().sas_data
+            axis.plot(curve.abscissae.axes[0].value, curve.ordinate.value)
         for modifier in self.plot_object.modifiers:
-            modifier.modify_axes(axis)
+            modifier.get().modify_axes(axis)
 
     def drawTab(self, plottables: list[Plottable], figure: Figure):
         if len(plottables) <= 2:
@@ -185,8 +186,8 @@ class PlotWindow(QTabWidget):
         for i, axis in enumerate(axes):
             match i:
                 case 0:
-                    data = cast(SasMeasurement, plottables[0])
-                    fit = cast("TrackedFit", plottables[1]) if len(plottables) > 1 else None
+                    data = cast(SasData, plottables[0])
+                    fit = cast("FitItem", plottables[1]) if len(plottables) > 1 else None
                     self.plot1d(data, axis, fit)
                 case 1:
                     raise NotImplementedError("Residuals plot is not implemented yet.")

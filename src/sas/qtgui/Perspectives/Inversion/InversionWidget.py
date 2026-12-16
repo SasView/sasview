@@ -9,7 +9,9 @@ from PySide6.QtWidgets import QWidget
 
 from sasdata.data import SasMeasurement
 
-from sas.data_manager import NewDataManager, TrackedData
+from sas.data_items import FitItem, FitModelParameters, PlotItem, SasDataItem
+from sas.data_manager import NewDataManager
+from sas.data_references import IndependentReference, ReferenceField
 from sas.qtgui.Perspectives.Inversion.DMaxExplorerWidget import DmaxWindow
 from sas.qtgui.Perspectives.Inversion.InversionLogic import InversionLogic
 from sas.qtgui.Perspectives.Inversion.Thread import CalcBatchPr, CalcPr, EstimateNT
@@ -19,8 +21,9 @@ from sas.qtgui.Utilities.GridPanel import BatchInversionOutputPanel
 from sas.qtgui.Utilities.GuiUtils import (
     DoubleValidator,
 )
-from sas.refactored import DataFormat, DataHandler, FitModelParameters, Perspective, TrackedFit, TrackedPlot
+from sas.refactored import DataFormat, DataHandler, Perspective
 from sas.sascalc.pr.invertor import Invertor
+from sas.stored_item import StoredItem
 
 
 class InversionFitModelParameters(FitModelParameters):
@@ -100,7 +103,10 @@ class InversionWidget(Perspective, Ui_PrInversion):
     batchCalculationOutput = Signal(object)
     estimationComplete = Signal()
     changeBackgroundMode = Signal()
-    showPlotsEvent = Signal()
+    fitDataReady = Signal(object, object)
+
+    # The fitted curve of the latest calculation. It is independent data, which stays when the perspective is removed.
+    _output: IndependentReference[SasDataItem] | None = ReferenceField()
 
     def __init__(self, data_manager: NewDataManager, parent: QWidget | None = None):
         super().__init__(data_manager, parent)
@@ -144,7 +150,7 @@ class InversionWidget(Perspective, Ui_PrInversion):
     @property
     @override
     def accepted_data(self) -> list[tuple[DataFormat, DataHandler]]:
-        return [(SasMeasurement, self.onSasMeasurement)]
+        return [(SasDataItem, self.onSasData)]
 
     @property
     @override
@@ -177,7 +183,7 @@ class InversionWidget(Perspective, Ui_PrInversion):
         self.manualBgd.pressed.connect(self.handleBackgroundModeChange)
         self.helpButton.clicked.connect(self.onHelp)
         self.showResultsButton.clicked.connect(self.handleShowResults)
-        self.showPlotsEvent.connect(self.showPlots)
+        self.fitDataReady.connect(self.makePlots)
 
         for input_box in self.input_boxes:
             input_box.editingFinished.connect(self.startEstimateParameters)
@@ -221,7 +227,7 @@ class InversionWidget(Perspective, Ui_PrInversion):
     def q_min(self) -> float:
         return self.currentResult.calculator.q_min
 
-    def onSasMeasurement(self, datum: TrackedData):
+    def onSasData(self, datum: StoredItem):
         # FIXME: This mutates the data even for other perspectives.
         self.currentResult.logic.add_errors()
         qmin, qmax = self.currentResult.logic.computeDataRange()
@@ -294,8 +300,8 @@ class InversionWidget(Perspective, Ui_PrInversion):
             self.posFractionValue.setText(format_float(out.pos_frac))
             self.sigmaPosFractionValue.setText(format_float(out.pos_err))
 
-        if self.associatedSasMeasurement:
-            self.dataNameLabel.setText(self.associatedSasMeasurement.name)
+        if self.associatedDataItem:
+            self.dataNameLabel.setText(self.associatedDataItem.display_name)
 
     def clearGuiValues(self):
         value_text_boxes = [
@@ -342,23 +348,25 @@ class InversionWidget(Perspective, Ui_PrInversion):
         # Previously called these events directly without a signal but it led to
         # QT segfaulting.
         self.calculationComplete.emit()
-        self.makePlots(self.currentResult.logic.generateFitData(pr), pr)
+        # This runs in the calculation thread, but the data manager must only be
+        # modified from the GUI thread, so the plots are made via a signal.
+        self.fitDataReady.emit(self.currentResult.logic.generateFitData(pr), pr)
 
     def makePlots(self, fit_data: SasMeasurement, pr):
         fit_parameters = InversionFitModelParameters(pr.out)
-        tracked_fit = TrackedFit(self._data_manager, fit_parameters, fit_data)
-        self._data_manager.add_data(tracked_fit)
-        plot = TrackedPlot(self._data_manager)
-        self._data_manager.add_data(plot)
-        self._data_manager.make_association(plot, self.associatedSasMeasurement)
-        self._data_manager.make_association(plot, tracked_fit)
-        self._data_manager.make_association(self, plot)
-        self._data_manager.make_association(tracked_fit, self.associatedSasMeasurement)
-        self.showPlotsEvent.emit()
-
-    def showPlots(self):
-        for plot in self.associatedPlots:
-            plot.update_plot()
+        measurement = self.associatedDataItem
+        # The new result replaces the previous one; its plot and fit are removed with it, while its curve stays stored.
+        self.clearPlots()
+        self._output = self._data_manager.register_item(self, SasDataItem(fit_data), transfer_ownership=True)
+        plot = PlotItem()
+        self.addPlot(plot)
+        plot.data = self._data_manager.add_reference(plot, measurement)
+        fit_item = FitItem(fit_parameters)
+        plot.fit = self._data_manager.register_item(plot, fit_item)
+        fit_item.curve = self._data_manager.add_reference(fit_item, self._output.get())
+        fit_item.data = self._data_manager.add_reference(fit_item, measurement)
+        for holder in (fit_item, plot, self):
+            self._data_manager.notify_changed(holder)
 
     def updateMinQ(self, new_q_min: float):
         calculator = self.currentResult.calculator

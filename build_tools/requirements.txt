@@ -1,4 +1,5 @@
 # Alphabetized list of OS and version agnostic dependencies
+blinker
 bumps
 cffi
 docutils

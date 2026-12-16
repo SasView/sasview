@@ -1,13 +1,15 @@
-from abc import ABC, abstractmethod
+from abc import abstractmethod
 from typing import Literal, get_args
 
 from matplotlib.axes import Axes
+
+from sas.stored_item import ItemCategory, StoredItem
 
 LineStyleType = Literal['solid', 'dotted', 'dashed', 'dashdot']
 # TODO: This should probably be an RGB value. The current value is just a placeholder.
 ColourType = Literal['red', 'green', 'blue']
 
-class PlotModifier(ABC):
+class PlotModifier(StoredItem):
     @abstractmethod
     def __init__(self, value):
         pass
@@ -18,9 +20,8 @@ class PlotModifier(ABC):
         pass
 
     @property
-    @abstractmethod
-    def explorer_item_name(self) -> str:
-        pass
+    def category(self) -> ItemCategory:
+        return ItemCategory.PLOT
 
     @abstractmethod
     def modify_axes(self, axes: Axes):
@@ -41,7 +42,7 @@ class ModifierLinestyle(PlotModifier):
         return self.line_style
 
     @property
-    def explorer_item_name(self) -> str:
+    def display_name(self) -> str:
         return f"Line Style: {self.line_style}"
 
     def modify_axes(self, axes: Axes):
@@ -62,7 +63,7 @@ class ModifierLinecolor(PlotModifier):
         return self.line_colour
 
     @property
-    def explorer_item_name(self) -> str:
+    def display_name(self) -> str:
         return f"Line Colour: {self.line_colour}"
 
     def modify_axes(self, axes: Axes):
@@ -83,7 +84,7 @@ class ModifierColormap(PlotModifier):
         return self.colour
 
     @property
-    def explorer_item_name(self) -> str:
+    def display_name(self) -> str:
         return f"Plot Colour: {self.colour}"
 
     def modify_axes(self, axes: Axes):
