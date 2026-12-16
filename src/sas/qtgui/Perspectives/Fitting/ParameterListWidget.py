@@ -43,8 +43,6 @@ class ParameterListWidget(QtWidgets.QWidget):
         super().__init__(parent)
 
         self.tree_view = QTreeView()
-        self.tree_view.setEditTriggers(QAbstractItemView.CurrentChanged|QAbstractItemView.DoubleClicked|QAbstractItemView.EditKeyPressed|QAbstractItemView.SelectedClicked)
-        self.tree_view.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.fitting_model = fitting_model
         # TODO: This may be inferred from the fittng model instead.
         self.model_key = model_key
@@ -63,14 +61,12 @@ class ParameterListWidget(QtWidgets.QWidget):
         self.onDeselectParameters: Callable[[], None] | None = None
         self.onShowModelDescription: Callable[[], QtWidgets.QMenu] | None = None
 
-        if tree_view:
-            self._setupTreeView()
+        self._setupTreeView()
 
     def _setupTreeView(self) -> None:
         """Configure the tree view with context menu."""
-        if not self.tree_view:
-            return
-
+        self.tree_view.setEditTriggers(QAbstractItemView.CurrentChanged|QAbstractItemView.DoubleClicked|QAbstractItemView.EditKeyPressed|QAbstractItemView.SelectedClicked)
+        self.tree_view.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.tree_view.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
         self.tree_view.customContextMenuRequested.connect(self.showContextMenu)
         self.tree_view.selectionModel().selectionChanged.connect(self._onSelectionChanged)
