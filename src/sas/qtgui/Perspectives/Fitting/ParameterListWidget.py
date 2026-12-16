@@ -31,6 +31,7 @@ class ParameterListWidget(QtWidgets.QWidget):
     def __init__(
         self,
         fitting_model: NewFittingModel,
+        parameter_tree: QTreeView,
         parent: QtWidgets.QWidget | None = None,
         model_key: str = "standard"
     ) -> None:
@@ -44,7 +45,7 @@ class ParameterListWidget(QtWidgets.QWidget):
         """
         super().__init__(parent)
 
-        self.tree_view = QTreeView()
+        self.tree_view = parameter_tree
         self.fitting_model = fitting_model
         for param in self.fitting_model.model_params.params:
             self.addParameterToTree(param)
