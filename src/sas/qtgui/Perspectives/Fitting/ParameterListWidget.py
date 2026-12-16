@@ -46,6 +46,8 @@ class ParameterListWidget(QtWidgets.QWidget):
 
         self.tree_view = QTreeView()
         self.fitting_model = fitting_model
+        for param in self.fitting_model.model_params.params:
+            self.addParameterToTree(param)
         # TODO: This may be inferred from the fittng model instead.
         self.model_key = model_key
 
