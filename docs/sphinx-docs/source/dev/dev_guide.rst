@@ -1,5 +1,5 @@
-Development Guide
-=================
+Refactoring Development Guide
+=============================
 
 This guide will walk you through how you can get a working development environment setup with `uv <https://docs.astral.sh/uv/>`_ for the refactoring project. You'll need to have uv installed if you don't already.
 
