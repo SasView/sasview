@@ -4,10 +4,12 @@ ParameterListWidget - Encapsulates parameter list UI and logic.
 This widget handles parameter selection, constraints, and editing for a parameter table,
 reducing the complexity in FittingWidget.
 """
+from PySide6.QtGui import QStandardItem
 from PySide6.QtWidgets import QTreeView, QAbstractItemView
 from sas.qtgui.Perspectives.Fitting.NewFittingModel import NewFittingModel
 import logging
 from collections.abc import Callable
+from bumps.parameter import Parameter
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -62,6 +64,18 @@ class ParameterListWidget(QtWidgets.QWidget):
         self.onShowModelDescription: Callable[[], QtWidgets.QMenu] | None = None
 
         self._setupTreeView()
+
+    def addParameterToTree(self, param: Parameter):
+        name_item = QStandardItem(param.name if param.name else str(param.id))
+        name_item.setCheckable(True)
+        value_item = QStandardItem(str(param.value))
+        lower_limit_item = QStandardItem(str(param.limits[0]))
+        upper_limit_item = QStandardItem(str(param.limits[1]))
+        # TODO: Placeholder; unit should ideally come from a Quantity.
+        units_item = QStandardItem("Unit.")
+        items: list[QStandardItem] = [name_item, value_item, lower_limit_item, upper_limit_item, units_item]
+        for item in items:
+            item.setEditable(False)
 
     def _setupTreeView(self) -> None:
         """Configure the tree view with context menu."""
