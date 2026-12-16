@@ -25,9 +25,14 @@ Where :code:`{path_to_sasdata}` is the directory to your local cloned copy of Sa
 .. code:: text
    sasdata @ file:///home/james/python/sasdata/
 
-Make sure that repository is checked out to the right branch. Usually, that'll be the :code:`refactor_24` branch, but it may be a different branch if you want to test code there.
+Make sure that repository is checked out to the right branch. Usually, that'll be the :code:`refactor_24` branch, but it may be a different branch if you want to test code there. 
 
 Either of these strings need to go in two places: the :code:`pyproject.toml` file, and in :code:`build_tools/requirements.txt`. In both files, they should both replace the string that refers simply to SasData.
+
+Note that if any changes are made to SasData (either on the git repository, or locally), you should reinstall the package to make sure those changes take effect:
+
+.. code:: text
+    uv sync --reinstall-package sasdata
 
 Running the SasView Refactor GUI
 --------------------------------
