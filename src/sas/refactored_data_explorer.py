@@ -202,7 +202,7 @@ class NewDataExplorer(QWidget):
     def onRemove(self):
         """Remove the selected items, along with any other item that depends on them. 
         The user is asked to confirm the removal if other items are affected."""
-        
+
         selected = self.tree_view.currentStoredItems
         if not selected:
             return
