@@ -66,6 +66,8 @@ class ParameterListWidget(QtWidgets.QWidget):
         self._setupTreeView()
 
     def addParameterToTree(self, param: Parameter):
+        # TODO: Events for when these item's value change so that the value in
+        # the parameter is changed as well.
         name_item = QStandardItem(param.name if param.name else str(param.id))
         name_item.setCheckable(True)
         value_item = QStandardItem(str(param.value))
