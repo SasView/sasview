@@ -4,6 +4,8 @@ ParameterListWidget - Encapsulates parameter list UI and logic.
 This widget handles parameter selection, constraints, and editing for a parameter table,
 reducing the complexity in FittingWidget.
 """
+from PySide6.QtWidgets import QTreeView, QAbstractItemView
+from sas.qtgui.Perspectives.Fitting.NewFittingModel import NewFittingModel
 import logging
 from collections.abc import Callable
 
@@ -26,24 +28,25 @@ class ParameterListWidget(QtWidgets.QWidget):
 
     def __init__(
         self,
+        fitting_model: NewFittingModel,
         parent: QtWidgets.QWidget | None = None,
-        tree_view: QtWidgets.QTreeView | None = None,
-        model: QtGui.QStandardItemModel | None = None,
         model_key: str = "standard"
     ) -> None:
         """
         Initialize the ParameterListWidget.
 
         Args:
+            model: The NewFittingModel the parameters should be derived from.
             parent: Parent widget
-            tree_view: The QTreeView for displaying parameters
-            model: The QStandardItemModel containing parameter data
             model_key: Key identifying this model ("standard", "poly", "magnet")
         """
         super().__init__(parent)
 
-        self.tree_view = tree_view
-        self.model = model
+        self.tree_view = QTreeView()
+        self.tree_view.setEditTriggers(QAbstractItemView.CurrentChanged|QAbstractItemView.DoubleClicked|QAbstractItemView.EditKeyPressed|QAbstractItemView.SelectedClicked)
+        self.tree_view.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        self.fitting_model = fitting_model
+        # TODO: This may be inferred from the fittng model instead.
         self.model_key = model_key
 
         # Callbacks for constraint checking (set by parent)
