@@ -17,6 +17,7 @@ requires = [
     "sasmodels",
     "twisted",
     "uncertainties",
+    "platformdirs"
 ]
 build-backend = "hatchling.build"
 
