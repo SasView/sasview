@@ -10,9 +10,13 @@ The refactoring project depends on the refactoring branch of SasData. This means
 
 For depending on the git repository, the dependency string should look like:
 
+.. code:: text
+
    sasdata @ git+https://github.com/SasView/sasdata.git@refactor_24
 
 Whereas for your local SasData copy, it should look like this:
+
+.. code:: text
 
    sasdata @ file:///{path_to_sasdata}
 
@@ -25,7 +29,9 @@ Running the SasView Refactor GUI
 
 You should now have everything in place to run the GUI. To do so, simply run in the terminal:
 
-    uv run sasview
+.. code:: sh
+
+   uv run sasview
 
 uv will automatically create a virtual environment, pull in the right dependencies, build SasView, and run it.
 
@@ -34,10 +40,14 @@ Running the unit tests
 
 Its a good idea to run the unit tests before you create your pull request, so that any issues are dealt with before that. To run the tests, you need to install the test dependencies. uv won't pull these in automatically because they're not runtime dependencies, so you need to run:
 
-    uv sync --extra test --extra dev
+.. code:: sh
+
+   uv sync --extra test --extra dev
 
 Then run:
 
-    uv run pytest
+.. code:: sh
+
+   uv run pytest
 
 Note that you must be running with a display attached. If you're running on a headless machine (e.g. you're SSHing into another machine with no display), a lot of the tests will fail.
