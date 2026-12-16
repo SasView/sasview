@@ -12,7 +12,7 @@ For depending on the git repository, the dependency string should look like:
 
    sasdata @ git+https://github.com/SasView/sasdata.git@refactor_24
 
-Whereas for your local SasData copy, it should look like this
+Whereas for your local SasData copy, it should look like this:
 
    sasdata @ file:///{path_to_sasdata}
 
