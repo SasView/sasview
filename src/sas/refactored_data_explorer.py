@@ -217,7 +217,7 @@ class NewDataExplorer(QWidget):
         along with the selection."""
         names = "\n".join(f"• {datum.display_name}" for datum in affected)
         box = QMessageBox(QMessageBox.Icon.Warning, "Remove Data",
-                          "The following items depend on the current selection for deletion, and will be removed too:"
+                          "The following items depend on the items selected for deletion, and will be removed too:"
                           f"\n\n{names}\n\nDo you want to proceed?", parent=self)
         remove = box.addButton("Remove All", QMessageBox.ButtonRole.DestructiveRole)
         box.setDefaultButton(box.addButton(QMessageBox.StandardButton.Cancel))
