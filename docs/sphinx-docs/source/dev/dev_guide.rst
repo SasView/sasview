@@ -1,12 +1,12 @@
 Refactoring Development Guide
 =============================
 
-This guide will walk you through how you can get a working development environment setup with `uv <https://docs.astral.sh/uv/>`_ for the refactoring project. You'll need to have uv installed if you don't already.
+This guide will walk you through how you can get a working development environment set up with `uv <https://docs.astral.sh/uv/>`_ for the refactoring project. You'll need to have uv installed if you don't already.
 
 SasData
 -------
 
-The refactoring project depends on the refactoring branch of SasData. This means that the regular SasData distribution on Pypi will not be compatible with the refactoring project. To bring in the correct version, you have two options: either make SasView depend on SasData's git repository with the right branch, or create a local copy of SasData, and make SasView depend on that. The latter is better if you are making changes to SasData at the same time, but the former is easier if you're not.
+The refactoring project depends on the refactoring branch of SasData. This means that the regular SasData distribution on PyPi will not be compatible with the refactoring project. To bring in the correct version, you have two options: either make SasView depend on SasData's git repository with the right branch, or create a local copy of SasData, and make SasView depend on that. The latter is better if you are making changes to SasData at the same time, but the former is easier if you're not.
 
 For depending on the git repository, the dependency string should look like:
 
@@ -48,7 +48,7 @@ uv will automatically create a virtual environment, pull in the right dependenci
 Running the unit tests
 ----------------------
 
-Its a good idea to run the unit tests before you create your pull request, so that any issues are dealt with before that. To run the tests, you need to install the test dependencies. uv won't pull these in automatically because they're not runtime dependencies, so you need to run:
+It's a good idea to run the unit tests before you create your pull request, so that any issues are dealt with locally. To run the tests, you need to install the test dependencies. uv won't pull these in automatically because they're not runtime dependencies, so you need to run:
 
 .. code:: sh
 
