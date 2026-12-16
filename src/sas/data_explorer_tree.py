@@ -270,14 +270,13 @@ class DataExplorerTree(QTreeWidget):
 
     @property
     def currentStoredItems(self) -> list[StoredItem]:
-        # items = self.selectedItems()
-        # for item in items:
-        #     item.index
-        return [
-            item.data(0, Qt.ItemDataRole.UserRole)
-            for item in self.selectedItems()
-            if item is not self._load_row
-        ]
+        """The selected objects. Each is listed once, even if it is selected in several places in the tree."""
+        selected: list[StoredItem] = []
+        for item in self.selectedItems():
+            datum = item.data(0, Qt.ItemDataRole.UserRole)
+            if item is not self._load_row and not any(datum is seen for seen in selected):
+                selected.append(datum)
+        return selected
 
     # Annoyingly, there is no way to get all the items in a tree. So we have to
     # do this recursively instead.

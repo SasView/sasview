@@ -14,7 +14,7 @@ class FitModelParameters(ABC):
     pass
 
 
-@dataclass(eq=False)  # Identity based equality and hashing: two items holding equal data are still different objects.
+@dataclass
 class SasDataItem(StoredItem):
     """Stores a `SasData`, such as a loaded measurement or a fitted curve."""
     sas_data: SasData
@@ -28,7 +28,7 @@ class SasDataItem(StoredItem):
         return ItemCategory.DATA
 
 
-@dataclass(eq=False)
+@dataclass
 class TrendItem(StoredItem):
     """Stores a trend, borrowing the items that hold its data."""
     trend: NamedTrend
@@ -43,7 +43,7 @@ class TrendItem(StoredItem):
         return ItemCategory.TREND
 
 
-@dataclass(eq=False)
+@dataclass
 class FitItem(StoredItem):
     """The result of fitting a model to data (or a theory, without data)."""
     model_parameters: FitModelParameters
@@ -63,7 +63,7 @@ class FitItem(StoredItem):
         return ItemCategory.DATA  # TODO: Theories aren't told apart yet; classify them once they are.
 
 
-@dataclass(eq=False)
+@dataclass
 class PlotItem(StoredItem):
     """Description of a plot: what is plotted and how."""
     data: Reference[SasDataItem] | None = ReferenceField()

@@ -113,8 +113,6 @@ class GuiManager:
         self._data_manager.item_added.connect(self.handleItemAdded)
         self._data_manager.item_removed.connect(self.handleItemRemoved)
         self._data_manager.item_changed.connect(self.handleItemChanged)
-        # The window currently showing each stored plot.
-        self._plot_windows: dict[PlotItem, PlotWindow] = {}
 
         # Create action triggers
         self.addTriggers()
@@ -154,25 +152,35 @@ class GuiManager:
         if isinstance(item, NewPerspective):
             self.removed_perspective(item)
         elif isinstance(item, PlotItem):
-            plot_window = self._plot_windows.pop(item, None)
-            if plot_window is not None:
-                self.removed_plot(plot_window)
+            sub_window = self._plotSubWindow(item)
+            if sub_window is not None:
+                self._workspace.workspace.removeSubWindow(sub_window)
 
     def handleItemChanged(self, item: object):
         if isinstance(item, PlotItem):
             self.showPlotItem(item)
 
+    def _plotSubWindow(self, plot: PlotItem) -> QMdiSubWindow | None:
+        """The open subwindow showing plot, if there is one."""
+        for sub_window in self._workspace.workspace.subWindowList():
+            widget = sub_window.widget()
+            if isinstance(widget, PlotWindow) and widget.plot_object is plot:
+                return sub_window
+        return None
+
     def showPlotItem(self, plot: PlotItem):
-        """Show plot in a new window, replacing the window previously showing it."""
+        """Show plot in its open subwindow, or in a new one if it has none."""
         if not plot.data:
             return
-        new_plot_window = PlotWindow(plot)
-        old_plot_window = self._plot_windows.get(plot)
-        if old_plot_window is not None:
-            self.replace_plot(old_plot_window, new_plot_window)
-        else:
-            self.new_plot_window(new_plot_window)
-        self._plot_windows[plot] = new_plot_window
+        plot_window = PlotWindow(plot)
+        sub_window = self._plotSubWindow(plot)
+        if sub_window is None:
+            self.new_plot_window(plot_window)
+            return
+        old_plot_window = sub_window.widget()
+        sub_window.setWidget(plot_window)
+        old_plot_window.deleteLater()
+        plot_window.show()
 
 
     def info(self, type, value, tb):
@@ -286,22 +294,6 @@ class GuiManager:
             if sub_window.widget() == to_remove:
                 self._workspace.workspace.removeSubWindow(sub_window)
                 break
-
-    @Slot(QTabWidget)
-    def removed_plot(self, to_remove: QTabWidget):
-        # TODO: This repeats the function before. Probably try to merge them together.
-        for sub_window in self._workspace.workspace.subWindowList():
-            if sub_window.widget() == to_remove:
-                self._workspace.workspace.removeSubWindow(sub_window)
-
-    @Slot(QTabWidget, QTabWidget)
-    def replace_plot(self, old: QTabWidget, new: QTabWidget):
-        for sub_window in self._workspace.workspace.subWindowList():
-            if sub_window.widget() is old:
-                sub_window.setWidget(new)
-                old.deleteLater()
-                new.show()
-
 
     @Slot(QMdiSubWindow)
     def current_window_perspective_changed(self, perspective_window: QMdiSubWindow | None):

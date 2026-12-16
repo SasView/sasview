@@ -200,12 +200,10 @@ class NewDataExplorer(QWidget):
 
     @Slot()
     def onRemove(self):
-        """Remove the selected items. Whatever can't do without them is removed
-        too, after the user confirms it, so nothing is left using removed data."""
-        selected: list[StoredItem] = []
-        for datum in self.tree_view.currentStoredItems:
-            if not any(datum is seen for seen in selected):
-                selected.append(datum)
+        """Remove the selected items, along with any other item that depends on them. 
+        The user is asked to confirm the removal if other items are affected."""
+        
+        selected = self.tree_view.currentStoredItems
         if not selected:
             return
         affected = [datum for datum in self._data_manager.would_remove(*selected)
@@ -219,7 +217,8 @@ class NewDataExplorer(QWidget):
         along with the selection."""
         names = "\n".join(f"• {datum.display_name}" for datum in affected)
         box = QMessageBox(QMessageBox.Icon.Warning, "Remove Data",
-                          f"These need the selected items, and will be removed too:\n\n{names}", parent=self)
+                          "The following items depend on the current selection for deletion, and will be removed too:"
+                          f"\n\n{names}\n\nDo you want to proceed?", parent=self)
         remove = box.addButton("Remove All", QMessageBox.ButtonRole.DestructiveRole)
         box.setDefaultButton(box.addButton(QMessageBox.StandardButton.Cancel))
         box.exec()

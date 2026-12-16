@@ -33,6 +33,8 @@ def matches_format(datum: StoredItem, data_format: DataFormat) -> bool:
     return isinstance(datum, data_format)
 
 
+# TODO: None of the classes below belong in here. This is a temporary location of them until they get a proper home.
+
 # TODO: This can be removed entirely once the Perspectives are split into data/Qt components
 class _PerspectiveMeta(ABCMeta, type(QDialog)):
     """The metaclass of `Perspective`, which is both a Qt class and a `StoredItem`."""
@@ -114,7 +116,6 @@ class Perspective(QDialog, StoredItem, metaclass=_PerspectiveMeta):
         """Whether all of the given data can be sent to this perspective in one go."""
         if not isinstance(data, list):
             data = [data]
-        data = list(set(data))  # The same datum can be selected twice, e.g. at the top level and under a trend.
         return len(data) > 0 and self._rejection_reason(data) is None
 
     def check_can_accept(self, data: StoredItem | list[StoredItem]):
@@ -122,7 +123,7 @@ class Perspective(QDialog, StoredItem, metaclass=_PerspectiveMeta):
         perspective in one go."""
         if not isinstance(data, list):
             data = [data]
-        reason = self._rejection_reason(list(set(data)))
+        reason = self._rejection_reason(data)
         if reason is not None:
             raise ValueError(reason)
         # Checked only here, not in can_accept, so Send stays enabled and the user gets told why.
@@ -138,7 +139,6 @@ class Perspective(QDialog, StoredItem, metaclass=_PerspectiveMeta):
         `accepted_data`)."""
         if not isinstance(data, list):
             data = [data]
-        data = list(set(data))
         self.check_can_accept(data)
         for datum in data:
             self._data_references.append(self._data_manager.add_reference(self, datum))

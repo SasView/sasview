@@ -95,7 +95,7 @@ class NewDataManager:
         and are sent `item_changed`."""
         self._assert_owning_thread()
         nodes = [self._node(item) for item in items]
-        removed: set[ItemNode] = set().union(*(node.would_remove() for node in nodes))
+        removed = set().union(*(node.would_remove() for node in nodes))
         changed = {ref._downstream for node in removed for ref in node.dependents} - removed - {self._root}
         for node in nodes:
             node.remove()
@@ -104,7 +104,7 @@ class NewDataManager:
 
     def would_remove(self, *items: StoredItem) -> list[StoredItem]:
         """What `remove_items(*items)` would remove. Nothing is changed."""
-        found: set[ItemNode] = set().union(*(self._node(item).would_remove() for item in items))
+        found = set().union(*(self._node(item).would_remove() for item in items))
         return [node.item for node in found]
 
     def add_reference[U: StoredItem](self, holder: StoredItem, target: U) -> Reference[U]:
