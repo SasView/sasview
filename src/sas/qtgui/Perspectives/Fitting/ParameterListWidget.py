@@ -4,7 +4,7 @@ ParameterListWidget - Encapsulates parameter list UI and logic.
 This widget handles parameter selection, constraints, and editing for a parameter table,
 reducing the complexity in FittingWidget.
 """
-from PySide6.QtGui import QStandardItem
+from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QTreeView, QAbstractItemView
 from sas.qtgui.Perspectives.Fitting.NewFittingModel import NewFittingModel
 import logging
@@ -28,6 +28,9 @@ class ParameterListWidget(QtWidgets.QWidget):
     parameterSelectedSignal = QtCore.Signal(bool)  # parameter selected/deselected for fitting
     constraintRequestedSignal = QtCore.Signal(str, list)  # action type, selected rows
 
+    # Fields
+    _qt_tree_model: QStandardItemModel
+
     def __init__(
         self,
         fitting_model: NewFittingModel,
@@ -46,6 +49,8 @@ class ParameterListWidget(QtWidgets.QWidget):
         super().__init__(parent)
 
         self.tree_view = parameter_tree
+        self._qt_tree_model = QStandardItemModel()
+        self.tree_view.setModel(self._qt_tree_model)
         self.fitting_model = fitting_model
         for param in self.fitting_model.model_params.params:
             self.addParameterToTree(param)
