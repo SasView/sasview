@@ -30,7 +30,13 @@ Make sure that repository is checked out to the right branch. Usually, that'll b
 
 Either of these strings need to go in two places: the :code:`pyproject.toml` file, and in :code:`build_tools/requirements.txt`. In both files, they should both replace the string that refers simply to SasData.
 
-Note that if any changes are made to SasData (either on the git repository, or locally), you should reinstall the package to make sure those changes take effect:
+Note that if any changes are made to SasData (either on the git repository, or locally), you should reinstall the package. If you're using the Git repo, just tell uv to upgrade the package.
+
+.. code:: text
+
+    uv sync --upgrade-package sasdata
+
+Whereas if you're using a local copy, you need to tell uv to reinstall the package.
 
 .. code:: text
 
