@@ -15,6 +15,7 @@ Contents
    sasdata overview <sasdata-dev/dev>
    OpenGL subsystem <gl/opengl.rst>
    Flatpak Update Script Guide <flatpak/guide.rst>
+   Refactoring Development Guide <dev_guide.rst>
 
 Indices and Search
 ------------------
