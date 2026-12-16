@@ -52,7 +52,7 @@ Its a good idea to run the unit tests before you create your pull request, so th
 
 .. code:: sh
 
-   uv sync --extra test --extra dev
+   uv sync --extra dev
 
 Then run:
 
