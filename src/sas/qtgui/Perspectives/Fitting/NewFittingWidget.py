@@ -1,3 +1,4 @@
+from sas.qtgui.Perspectives.Fitting.ParameterListWidget import ParameterListWidget
 from typing import TYPE_CHECKING, cast
 
 from PySide6.QtWidgets import QWidget
@@ -18,12 +19,14 @@ class NewFittingWidget(QWidget, Ui_FittingWidgetUI):
     _data: SasMeasurement | None
     _fitting_model: NewFittingModel
     _categories: Categories
+    _parameter_list_widget: ParameterListWidget
 
     def __init__(self, parent_perspective: "FittingWindow",  parent: QWidget | None = None, data: SasMeasurement | None = None):
         super().__init__(parent)
         self._parent_perspective = parent_perspective
         self._data = data
         self._fitting_model = NewFittingModel(data, None)
+        self._parameter_list_widget = ParameterListWidget(self.fitting_model, self.lstParams, parent_perspective)
         self._categories = Categories()
         self.setupUi(self)
         self.setEnablementForDataLoaded()
