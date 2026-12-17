@@ -26,7 +26,7 @@ class NewFittingWidget(QWidget, Ui_FittingWidgetUI):
         self._parent_perspective = parent_perspective
         self._data = data
         self._fitting_model = NewFittingModel(data, None)
-        self._parameter_list_widget = ParameterListWidget(self.fitting_model, self.lstParams, parent_perspective)
+        self.recreateParameterListWidget()
         self._categories = Categories()
         self.setupUi(self)
         self.setEnablementForDataLoaded()
@@ -35,6 +35,9 @@ class NewFittingWidget(QWidget, Ui_FittingWidgetUI):
         self.cbCategory.currentTextChanged.connect(self.onChangeCategory)
         self.cbModel.currentTextChanged.connect(self.onModelChange)
         self.cmdFit.clicked.connect(self.onFit)
+
+    def recreateParameterListWidget(self):
+        self._parameter_list_widget = ParameterListWidget(self.fitting_model, self.lstParams, parent_perspective)
 
     def initCategoryOptions(self):
         for category_name in self._categories.master_category_dict.keys():
@@ -58,6 +61,7 @@ class NewFittingWidget(QWidget, Ui_FittingWidgetUI):
 
     def onModelChange(self):
         self._fitting_model = NewFittingModel(self._data, load_model_info(self.current_model_name))
+        self.recreateParameterListWidget()
 
     def setEnablementForDataLoaded(self):
         if not self._data:
