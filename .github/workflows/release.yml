@@ -35,9 +35,9 @@ jobs:
       - name: Rename artifacts
         run: |
           mv SasView-Installer-windows*/setupSasView.exe ./SasView-${{ github.event.release.tag_name }}-Win64.exe
-          mv SasView-Installer-macos*/SasView6-*.dmg ./SasView-${{ github.event.release.tag_name }}-*.dmg
+          mv SasView-Installer-macos*/SasView6-*.dmg ./
           for file in $(ls *.dmg); do
-              mv $file ${file/SasView6-/SasView-nightly-MacOSX-}
+              mv $file ${file/SasView6-/SasView-${{ github.event.release.tag_name }}-}
           done
           mv SasView-Installer-ubuntu*/SasView6.tar.gz ./SasView-${{ github.event.release.tag_name }}-Ubuntu22.04.tar.gz
 
