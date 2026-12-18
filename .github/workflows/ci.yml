@@ -8,7 +8,7 @@ on:
         required: false
         type: string
       sasdata_ref:
-        description: 'Branch or tag for sasdata (default: refactor_24)'
+        description: 'Branch or tag for sasdata (default: master)'
         required: false
         type: string
   workflow_dispatch:
@@ -18,7 +18,7 @@ on:
         required: false
         type: string
       sasdata_ref:
-        description: 'Branch or tag for sasdata (default: refactor_24)'
+        description: 'Branch or tag for sasdata (default: master)'
         required: false
         type: string
   pull_request:
@@ -80,9 +80,9 @@ jobs:
         id: set-refs
         run: |
           # Get refs from inputs (workflow_call or workflow_dispatch) or default to master
-          # for SasModels and refactor_24 for SasData
+          # for SasModels and SasData
           SASMODELS_REF="${{ inputs.sasmodels_ref || 'master' }}"
-          SASDATA_REF="${{ inputs.sasdata_ref || 'refactor_24' }}"
+          SASDATA_REF="${{ inputs.sasdata_ref || 'master' }}"
           echo "Using sasmodels ref: $SASMODELS_REF"
           echo "Using sasdata ref: $SASDATA_REF"
 
@@ -92,7 +92,7 @@ jobs:
           import os
 
           sasmodels_ref = os.environ.get('SASMODELS_REF', 'master')
-          sasdata_ref = os.environ.get('SASDATA_REF', 'refactor_24')
+          sasdata_ref = os.environ.get('SASDATA_REF', 'master')
 
           dependency_matrix = [
               {"name": "sasdata", "url": "https://github.com/SasView/sasdata.git", "ref": sasdata_ref},
@@ -104,7 +104,7 @@ jobs:
           PYTHON_SCRIPT
         env:
           SASMODELS_REF: ${{ inputs.sasmodels_ref || 'master' }}
-          SASDATA_REF: ${{ inputs.sasdata_ref || 'refactor_24' }}
+          SASDATA_REF: ${{ inputs.sasdata_ref || 'master' }}
 
   matrix:
     needs: [ruff]
