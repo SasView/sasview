@@ -8,7 +8,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
     secrets: inherit
 
-  upload_nightly_builds:
+  upload_release_builds:
 
     runs-on: ${{ matrix.os }}
     strategy:
@@ -41,7 +41,7 @@ jobs:
           done
           mv SasView-Installer-ubuntu*/SasView6.tar.gz ./SasView-${{ github.event.release.tag_name }}-Ubuntu22.04.tar.gz
 
-      - name: Upload Nightly Build Installer to GitHub releases
+      - name: Upload Release Build Installer to GitHub releases
         uses: ncipollo/release-action@v1
         with:
           allowUpdates: true
