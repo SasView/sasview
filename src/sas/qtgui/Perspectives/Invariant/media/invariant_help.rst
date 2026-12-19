@@ -119,6 +119,8 @@ $q_v$ in the data file.
     with: "The 6 columns". For an example, see the example data set
     1umSlitSmearSphere.ABS in the *\\test\\1d* folder).
 
+.. _invariant_extrapolation:
+
 Data Extrapolation
 ^^^^^^^^^^^^^^^^^^
 The difficulty with using $Q^*$  arises from the fact that experimental data is
@@ -336,9 +338,7 @@ specified (if the data is not already properly background subtracted), the data
 can be rescaled if necessary (e.g. to be on an absolute scale) and a value for 
 $C_p$ can be specified (required if the specific surface area $S_v$ is desired).
 
-.. image:: image_invariant_extrapolation_tab.png
-
- Switch to the *Extrapolation* tab.
+Switch to the *Extrapolation* tab.
 
 Adjust the extrapolation types as necessary by checking the relevant check boxes. 
 If power law extrapolations are chosen, the exponent can be either fitted or held fixed. 
@@ -356,8 +356,8 @@ range.
 
 .. image:: image_extrapolation_tab.png
 
-.. note:: As mentioned in the `Data Extrapolation` section, the 
-    maximum extrapolation range is currently fixed from $10e^{-5}$ to $10$.
+.. note:: As mentioned in the :ref:`invariant_extrapolation` section, the 
+    maximum extrapolation range is currently fixed from $10^{-5}$ to $10$.
     These limits are designed to keep the computation time reasonable while
     including as much of the total $q$ range as should be necessary for any SAS data. 
 
