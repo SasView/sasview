@@ -14,7 +14,7 @@ The data manager can keep track of associations between data. This means that da
 + SasData objects associated with plots. In this sense, a plot needs to access a particular SasData object so it can plot it, so an associated is created.
 + Fits can be associated with SasData so that it is clear which data the Fit is fitting.
 
-For all tracked data, the Data Manager should be the **single point of truth.** Generally, copies of objects should not be kept, and all objects should refer to the Data Manager. Because of this, certain things must be avoided:
+For all tracked data, the Data Manager should be the **single point of truth.** Generally, copies of data should not be kept. Instead, tracked data should only hold _references_ to other data, which can be dereferenced by the Data Manager. Because of this, certain things must be avoided:
 
 + **Perspectives should not keep copies of data.** Instead, they should always refer back to the Data Manager for their data. Sometimes it is useful to create a property to do this automatically (see the perspective creation tutorial).
 
