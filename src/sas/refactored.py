@@ -1,17 +1,13 @@
 import logging
-from abc import ABCMeta, abstractmethod, ABC
+from abc import ABCMeta, abstractmethod
 from collections.abc import Callable
-from dataclasses import dataclass
 
 # This is ugly but necessary to avoid a cyclic dependency
 from typing import TYPE_CHECKING, cast
 
-from bumps.parameter import Parameter
-from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QDialog, QWidget
 
 from sasdata.dataset_types import DatasetType
-from sasmodels.modelinfo import ModelInfo
 
 from sas.data_items import PlotItem, SasDataItem
 from sas.data_references import ReferenceList

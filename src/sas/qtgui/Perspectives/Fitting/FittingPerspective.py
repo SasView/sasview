@@ -1,12 +1,14 @@
-from sas.data_references import IndependentReference, ReferenceField
 from typing import override
 
 from bumps import options
 from PySide6 import QtCore
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-from sas.data_items import SasDataItem, FitItem, PlotItem
+from sasdata.data import SasMeasurement
+
+from sas.data_items import FitItem, PlotItem, SasDataItem
 from sas.data_manager import NewDataManager
+from sas.data_references import IndependentReference, ReferenceField
 from sas.qtgui.Perspectives.Fitting.FittingOptions import FittingOptions
 from sas.qtgui.Perspectives.Fitting.GPUOptions import GPUOptions
 from sas.qtgui.Perspectives.Fitting.NewFittingWidget import NewFittingWidget
@@ -15,7 +17,6 @@ from sas.qtgui.Utilities.Reports.reportdata import ReportData
 from sas.refactored import DataFormat, DataHandler, Perspective
 from sas.stored_item import StoredItem
 from sas.system.config import config
-from sasdata.data import SasMeasurement  
 
 
 class FittingWindow(Perspective):
@@ -25,7 +26,7 @@ class FittingWindow(Perspective):
     fittingStoppedSignal = QtCore.Signal()
     _fitWidget: NewFittingWidget
     _parent: QWidget | None
-    
+
     # The fitted curve of the latest calculation. It is independent data, which stays when the perspective is removed.
     _output: IndependentReference[SasDataItem] | None = ReferenceField()
 

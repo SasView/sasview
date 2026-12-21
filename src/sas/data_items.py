@@ -1,11 +1,12 @@
 """Objects stored in the data manager, such as loaded data, fits and plots."""
-from bumps.parameter import Parameter
-from sasmodels.modelinfo import ModelInfo
 from abc import ABC
 from dataclasses import dataclass, field
 
+from bumps.parameter import Parameter
+
 from sasdata.data import SasData
 from sasdata.trend import NamedTrend
+from sasmodels.modelinfo import ModelInfo
 
 from sas.data_references import Reference, ReferenceField, ReferenceList
 from sas.refactored_plotting.PlotModifiers import PlotModifier
