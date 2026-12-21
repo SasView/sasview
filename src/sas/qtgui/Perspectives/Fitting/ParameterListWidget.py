@@ -92,7 +92,6 @@ class ParameterListWidget(QtWidgets.QWidget):
         # Callbacks for constraint checking (set by parent)
         self.rowHasConstraint: Callable[[int, str], bool] | None = None
         self.rowHasActiveConstraint: Callable[[int, str], bool] | None = None
-        self.isCheckable: Callable[[int, str], bool] | None = None
 
         # Callbacks for actions (set by parent)
         self.onAddSimpleConstraint: Callable[[], None] | None = None
@@ -263,7 +262,6 @@ class ParameterListWidget(QtWidgets.QWidget):
         self,
         rowHasConstraint: Callable[[int, str], bool] | None = None,
         rowHasActiveConstraint: Callable[[int, str], bool] | None = None,
-        isCheckable: Callable[[int, str], bool] | None = None,
         onAddSimpleConstraint: Callable[[], None] | None = None,
         onDeleteConstraint: Callable[[], None] | None = None,
         onEditConstraint: Callable[[], None] | None = None,
@@ -281,8 +279,6 @@ class ParameterListWidget(QtWidgets.QWidget):
             self.rowHasConstraint = rowHasConstraint
         if rowHasActiveConstraint:
             self.rowHasActiveConstraint = rowHasActiveConstraint
-        if isCheckable:
-            self.isCheckable = isCheckable
         if onAddSimpleConstraint:
             self.onAddSimpleConstraint = onAddSimpleConstraint
         if onDeleteConstraint:
