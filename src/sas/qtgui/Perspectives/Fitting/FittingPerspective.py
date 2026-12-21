@@ -1,10 +1,11 @@
+from sas.data_references import IndependentReference, ReferenceField
 from typing import override
 
 from bumps import options
 from PySide6 import QtCore
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-from sas.data_items import SasDataItem
+from sas.data_items import SasDataItem, FitItem, PlotItem
 from sas.data_manager import NewDataManager
 from sas.qtgui.Perspectives.Fitting.FittingOptions import FittingOptions
 from sas.qtgui.Perspectives.Fitting.GPUOptions import GPUOptions
@@ -24,6 +25,9 @@ class FittingWindow(Perspective):
     fittingStoppedSignal = QtCore.Signal()
     _fitWidget: NewFittingWidget
     _parent: QWidget | None
+    
+    # The fitted curve of the latest calculation. It is independent data, which stays when the perspective is removed.
+    _output: IndependentReference[SasDataItem] | None = ReferenceField()
 
     def __init__(self, data_manager: NewDataManager,  parent: QWidget | None = None):
 
@@ -89,15 +93,16 @@ class FittingWindow(Perspective):
 
     def onNewFit(self, fit_data: SasMeasurement):
         # TODO: Make model parameters contain data about the fit.
-        tracked_fit = TrackedFit(self._data_manager, self._fitWidget.fitting_model.model_params, fit_data)
-        self._data_manager.add_data(tracked_fit)
-        plot = TrackedPlot(self._data_manager)
-        self._data_manager.add_data(plot)
-        self._data_manager.make_association(plot, self.associatedSasMeasurement)
-        self._data_manager.make_association(plot, tracked_fit)
-        self._data_manager.make_association(self, plot)
-        self._data_manager.make_association(tracked_fit, self.associatedSasMeasurement)
-        self.showPlotsEvent.emit()
+        fit_data_reference = self._data_manager.register_item(self, SasDataItem(fit_data), transfer_ownership=True)
+        fit_item = FitItem(self._fitWidget.fitting_model.model_params)
+        plot = PlotItem()
+        self.addPlot(plot)
+        plot.data = self._data_manager.add_reference(plot, self.associatedDataItem)
+        plot.fit = self._data_manager.register_item(plot, fit_item)
+        fit_item.curve = self._data_manager.add_reference(fit_item, self._output.get())
+        fit_item.data = self._data_manager.add_reference(fit_item, self.associatedDataItem)
+        for holder in (fit_item, plot, self):
+            self._data_manager.notify_changed(holder)
 
     def updateWindowTitle(self):
         """
