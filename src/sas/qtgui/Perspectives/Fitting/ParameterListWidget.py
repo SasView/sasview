@@ -7,6 +7,7 @@ reducing the complexity in FittingWidget.
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QTreeView, QAbstractItemView
 from sas.qtgui.Perspectives.Fitting.NewFittingModel import NewFittingModel
+from sas.qtgui.Perspectives.Fitting.FittingUtilities import addHeadersToModel
 import logging
 from collections.abc import Callable
 from bumps.parameter import Parameter
@@ -44,6 +45,9 @@ PARAMETER_LIST_STYLESHEET = """
     }
     """
 
+def setup_parameter_tree(tree: QTreeView):
+    tree.setStyleSheet(PARAMETER_LIST_STYLESHEET)
+    addHeadersToModel(tree.model())
 
 
 class ParameterListWidget(QtWidgets.QWidget):
@@ -79,13 +83,13 @@ class ParameterListWidget(QtWidgets.QWidget):
         super().__init__(parent)
 
         self.tree_view = parameter_tree
-        self.tree_view.setStyleSheet(PARAMETER_LIST_STYLESHEET)
         self._qt_tree_model = QStandardItemModel()
         self.tree_view.setModel(self._qt_tree_model)
         self.fitting_model = fitting_model
         if self.fitting_model.model:
             for param in self.fitting_model.model_params.params:
                 self.addParameterToTree(param)
+            setup_parameter_tree(self.tree_view)
         # TODO: This may be inferred from the fittng model instead.
         self.model_key = model_key
 
