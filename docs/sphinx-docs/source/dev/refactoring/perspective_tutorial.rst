@@ -42,7 +42,7 @@ We firstly need to create the Perspective class::
 
 For the constructor, we need to take in both the data manager, and the parent widget. These values are then provided when the perspective is created. We don't need to do anything with the parent other than pass it up to the super constructor, as this is just passed to QT for use internally.
 
-The snippet overrides the ``title`` property. This is shown on the data explorer, so its important that you set this to something recognisable.
+The snippet above overrides the ``title`` property. This string is displayed on the data explorer GUI, so its important that you set this to something recognisable.
 
 We also need to specify the data the perspective can accept. Since the perspective will show statistics for only one ``SasData`` object at a time, we want ``supports_multiple_data`` to be ``False``. And we don't want to accept any other item like a ``Trend``, so we keep ``supported_data`` to a set of just the ``SasData`` type.
 
