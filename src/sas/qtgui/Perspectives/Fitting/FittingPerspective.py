@@ -14,7 +14,6 @@ from sas.qtgui.Perspectives.UndoRedo import UndoStack
 from sas.qtgui.Utilities.Reports.reportdata import ReportData
 from sas.refactored import DataFormat, DataHandler, Perspective
 from sas.stored_item import StoredItem
-from sas.refactored import Perspective, TrackedFit, TrackedPlot
 from sas.system.config import config
 
 
