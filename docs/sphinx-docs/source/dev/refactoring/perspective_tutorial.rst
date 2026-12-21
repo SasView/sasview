@@ -38,7 +38,7 @@ We firstly need to create the Perspective class::
     @property
     @override
     def supports_multiple_data(self) -> bool:
-        return True
+        return False
 
 For the constructor, we need to take in both the data manager, and the parent widget. These values are then provided when the perspective is created. We don't need to do anything with the parent other than pass it up to the super constructor, as this is just passed to QT for use internally.
 
