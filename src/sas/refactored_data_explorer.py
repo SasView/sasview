@@ -25,6 +25,7 @@ from sas.data_explorer_tree import DataExplorerTree
 from sas.data_items import PlotItem, SasDataItem
 from sas.data_manager import NewDataManager as DataManager
 from sas.dummy_perspective import DummyPerspective
+from sas.qtgui.Perspectives.Fitting.FittingPerspective import FittingWindow
 from sas.qtgui.Perspectives.Inversion.InversionWidget import InversionWidget
 from sas.qtgui.Utilities.MuMag.MuMag import MuMag
 from sas.refactored import Perspective, number_perspective
@@ -34,7 +35,7 @@ from sas.stored_item import StoredItem
 # FIXME: Linter is complaining about DummyPew
 perspectives: dict[str, None | Perspective] = {
     "Corfunc": None,
-    "Fitting": None,
+    "Fitting": FittingWindow,
     "Invariant": None,
     "Inversion": InversionWidget,
     "Dummy": DummyPerspective,
