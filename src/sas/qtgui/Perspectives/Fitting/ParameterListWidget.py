@@ -15,6 +15,36 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 logger = logging.getLogger(__name__)
 
+PARAMETER_LIST_STYLESHEET = """
+
+    QTreeView {
+        paint-alternating-row-colors-for-empty-area:0;
+    }
+
+    QTreeView::item {
+        border: 1px;
+        padding: 2px 1px;
+    }
+
+    QTreeView::item:hover {
+        background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #e7effd, stop: 1 #cbdaf1);
+        border: 1px solid #bfcde4;
+    }
+
+    QTreeView::item:selected {
+        border: 1px solid #567dbc;
+    }
+
+    QTreeView::item:selected:active{
+        background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #6ea1f1, stop: 1 #567dbc);
+    }
+
+    QTreeView::item:selected:!active {
+        background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #6b9be8, stop: 1 #577fbf);
+    }
+    """
+
+
 
 class ParameterListWidget(QtWidgets.QWidget):
     """
@@ -49,6 +79,7 @@ class ParameterListWidget(QtWidgets.QWidget):
         super().__init__(parent)
 
         self.tree_view = parameter_tree
+        self.tree_view.setStyleSheet(PARAMETER_LIST_STYLESHEET)
         self._qt_tree_model = QStandardItemModel()
         self.tree_view.setModel(self._qt_tree_model)
         self.fitting_model = fitting_model
