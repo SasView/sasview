@@ -93,7 +93,7 @@ class FittingWindow(Perspective):
 
     def onNewFit(self, fit_data: SasMeasurement):
         # TODO: Make model parameters contain data about the fit.
-        fit_data_reference = self._data_manager.register_item(self, SasDataItem(fit_data), transfer_ownership=True)
+        self._output = self._data_manager.register_item(self, SasDataItem(fit_data), transfer_ownership=True)
         fit_item = FitItem(self._fitWidget.fitting_model.model_params)
         plot = PlotItem()
         self.addPlot(plot)
