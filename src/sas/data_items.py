@@ -1,4 +1,6 @@
 """Objects stored in the data manager, such as loaded data, fits and plots."""
+from bumps.parameter import Parameter
+from sasmodels.modelinfo import ModelInfo
 from abc import ABC
 from dataclasses import dataclass, field
 
@@ -13,6 +15,10 @@ from sas.stored_item import ItemCategory, StoredItem
 class FitModelParameters(ABC):
     pass
 
+@dataclass(frozen=True)
+class FittingPerspectiveModelParameters(FitModelParameters):
+    model_info: ModelInfo
+    params: list[Parameter]
 
 @dataclass
 class SasDataItem(StoredItem):

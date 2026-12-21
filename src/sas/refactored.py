@@ -193,14 +193,6 @@ class Theory:
     pass
 
 
-class FitModelParameters(ABC):
-    pass
-
-@dataclass(frozen=True)
-class FittingPerspectiveModelParameters(FitModelParameters):
-    model_info: ModelInfo
-    params: list[Parameter]
-
 def number_perspective(to_number: Perspective, existing: list[Perspective]):
     """Give to_number the lowest number not used by an existing perspective of
     the same kind. Must be called before the perspective is added to the data
