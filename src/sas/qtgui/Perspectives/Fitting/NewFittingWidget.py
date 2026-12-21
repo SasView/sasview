@@ -37,7 +37,7 @@ class NewFittingWidget(QWidget, Ui_FittingWidgetUI):
         self.cmdFit.clicked.connect(self.onFit)
 
     def recreateParameterListWidget(self):
-        self._parameter_list_widget = ParameterListWidget(self.fitting_model, self.lstParams, parent_perspective)
+        self._parameter_list_widget = ParameterListWidget(self.fitting_model, self.lstParams, self._parent_perspective)
 
     def initCategoryOptions(self):
         for category_name in self._categories.master_category_dict.keys():
