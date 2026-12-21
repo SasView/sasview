@@ -13,7 +13,7 @@ from sasmodels.modelinfo import ModelInfo
 
 from sas import config
 from sas.qtgui.Perspectives.Fitting.NewSasFitness import NewSasFitness
-from sas.refactored import FittingPerspectiveModelParameters
+from sas.data_items import FittingPerspectiveModelParameters
 
 angstroms = symbol_lookup["Ang"]
 inverse_cm = parse_unit("1/cm")
