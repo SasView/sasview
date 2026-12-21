@@ -114,8 +114,8 @@ class ParameterListWidget(QtWidgets.QWidget):
         # TODO: Placeholder; unit should ideally come from a Quantity.
         units_item = QStandardItem("Unit.")
         items: list[QStandardItem] = [name_item, value_item, lower_limit_item, upper_limit_item, units_item]
-        for item in items:
-            item.setEditable(False)
+        name_item.setEditable(False)
+        units_item.setEditable(False)
         self._qt_tree_model.appendRow(items)
 
     def _setupTreeView(self) -> None:
