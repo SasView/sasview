@@ -142,12 +142,11 @@ class ParameterListWidget(QtWidgets.QWidget):
         Returns:
             List of selected row indices that are checkable
         """
-        if not self.tree_view or not self.isCheckable:
+        if not self.tree_view:
             return []
 
         return [
-            s.row() for s in self.tree_view.selectionModel().selectedRows()
-            if self.isCheckable(s.row(), self.model_key)
+            s.row() for s in self.tree_view.selectionModel().selectedRows() 
         ]
 
     def showContextMenu(self, position: QtCore.QPoint) -> None:
