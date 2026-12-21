@@ -15,6 +15,7 @@ from sas.qtgui.Utilities.Reports.reportdata import ReportData
 from sas.refactored import DataFormat, DataHandler, Perspective
 from sas.stored_item import StoredItem
 from sas.system.config import config
+from sasdata.data import SasMeasurement  
 
 
 class FittingWindow(Perspective):
