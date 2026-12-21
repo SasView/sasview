@@ -4,15 +4,15 @@ from bumps import options
 from PySide6 import QtCore
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-from sasdata.data import SasMeasurement
-
-from sas.data_manager import NewDataManager, TrackedData
+from sas.data_items import SasDataItem
+from sas.data_manager import NewDataManager
 from sas.qtgui.Perspectives.Fitting.FittingOptions import FittingOptions
 from sas.qtgui.Perspectives.Fitting.FittingWidget import FittingWidget
 from sas.qtgui.Perspectives.Fitting.GPUOptions import GPUOptions
 from sas.qtgui.Perspectives.UndoRedo import UndoStack
 from sas.qtgui.Utilities.Reports.reportdata import ReportData
-from sas.refactored import Perspective
+from sas.refactored import DataFormat, DataHandler, Perspective
+from sas.stored_item import StoredItem
 from sas.system.config import config
 
 
@@ -62,16 +62,15 @@ class FittingWindow(Perspective):
 
     @property
     @override
-    def supported_data(self) -> set[type[TrackedData]]:
-        return {SasMeasurement}
+    def accepted_data(self) -> list[tuple[DataFormat, DataHandler]]:
+        return [(SasDataItem, self.onSasData)]
 
     @property
     @override
     def supports_multiple_data(self) -> bool:
         return False
 
-    @override
-    def newData(self):
+    def onSasData(self, datum: StoredItem):
         # TODO: This print statement is here for testing purposes only. Its only
         # here because Fitting can't handle SasMeasurement objects yet. It'll be
         # removed later once this functionality is restored.
@@ -79,7 +78,10 @@ class FittingWindow(Perspective):
         self.reinitFitWidget()
 
     def reinitFitWidget(self):
-        new_widget = FittingWidget(self._parent, self.associatedSasMeasurement)
+        new_widget = FittingWidget(
+            self._parent,
+            self.associatedDataItem.sas_data if self.associatedDataItem else None,
+        )
         # TODO: We might want to warn the user if they've modified some of the
         # parameters in the widget, as these will all be removed.
         self.layout.replaceWidget(self._fitWidget, new_widget)
