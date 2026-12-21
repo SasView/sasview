@@ -145,9 +145,7 @@ class ParameterListWidget(QtWidgets.QWidget):
         if not self.tree_view:
             return []
 
-        return [
-            s.row() for s in self.tree_view.selectionModel().selectedRows() 
-        ]
+        return [s.row() for s in self.tree_view.selectionModel().selectedRows()]
 
     def showContextMenu(self, position: QtCore.QPoint) -> None:
         """
