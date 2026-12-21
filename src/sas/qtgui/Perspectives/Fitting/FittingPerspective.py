@@ -4,11 +4,14 @@ from bumps import options
 from PySide6 import QtCore
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-from sas.data_items import SasDataItem
+from sasdata.data import SasMeasurement
+
+from sas.data_items import FitItem, PlotItem, SasDataItem
 from sas.data_manager import NewDataManager
+from sas.data_references import IndependentReference, ReferenceField
 from sas.qtgui.Perspectives.Fitting.FittingOptions import FittingOptions
-from sas.qtgui.Perspectives.Fitting.FittingWidget import FittingWidget
 from sas.qtgui.Perspectives.Fitting.GPUOptions import GPUOptions
+from sas.qtgui.Perspectives.Fitting.NewFittingWidget import NewFittingWidget
 from sas.qtgui.Perspectives.UndoRedo import UndoStack
 from sas.qtgui.Utilities.Reports.reportdata import ReportData
 from sas.refactored import DataFormat, DataHandler, Perspective
@@ -21,8 +24,11 @@ class FittingWindow(Perspective):
     """
     fittingStartedSignal = QtCore.Signal()
     fittingStoppedSignal = QtCore.Signal()
-    _fitWidget: FittingWidget
+    _fitWidget: NewFittingWidget
     _parent: QWidget | None
+
+    # The fitted curve of the latest calculation. It is independent data, which stays when the perspective is removed.
+    _output: IndependentReference[SasDataItem] | None = ReferenceField()
 
     def __init__(self, data_manager: NewDataManager,  parent: QWidget | None = None):
 
@@ -31,7 +37,7 @@ class FittingWindow(Perspective):
         # Initialize fitting widget.
         self._parent = parent
         self.layout = QVBoxLayout(self)
-        self._fitWidget = FittingWidget(self._parent)
+        self._fitWidget = NewFittingWidget(self, self._parent)
         self.layout.addWidget(self._fitWidget)
 
         # Deal with signals
@@ -71,14 +77,11 @@ class FittingWindow(Perspective):
         return False
 
     def onSasData(self, datum: StoredItem):
-        # TODO: This print statement is here for testing purposes only. Its only
-        # here because Fitting can't handle SasMeasurement objects yet. It'll be
-        # removed later once this functionality is restored.
-        print("Placeholder - data sent")
         self.reinitFitWidget()
 
     def reinitFitWidget(self):
-        new_widget = FittingWidget(
+        new_widget = NewFittingWidget(
+            self,
             self._parent,
             self.associatedDataItem.sas_data if self.associatedDataItem else None,
         )
@@ -88,6 +91,19 @@ class FittingWindow(Perspective):
         self._fitWidget.hide()
         self._fitWidget.deleteLater()
         self._fitWidget = new_widget
+
+    def onNewFit(self, fit_data: SasMeasurement):
+        # TODO: Make model parameters contain data about the fit.
+        self._output = self._data_manager.register_item(self, SasDataItem(fit_data), transfer_ownership=True)
+        fit_item = FitItem(self._fitWidget.fitting_model.model_params)
+        plot = PlotItem()
+        self.addPlot(plot)
+        plot.data = self._data_manager.add_reference(plot, self.associatedDataItem)
+        plot.fit = self._data_manager.register_item(plot, fit_item)
+        fit_item.curve = self._data_manager.add_reference(fit_item, self._output.get())
+        fit_item.data = self._data_manager.add_reference(fit_item, self.associatedDataItem)
+        for holder in (fit_item, plot, self):
+            self._data_manager.notify_changed(holder)
 
     def updateWindowTitle(self):
         """

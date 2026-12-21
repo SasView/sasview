@@ -1,6 +1,8 @@
 """
 Widget/logic for smearing data.
 """
+from dataclasses import dataclass
+
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -10,6 +12,18 @@ import sas.qtgui.Utilities.GuiUtils as GuiUtils
 from sas.qtgui.Perspectives.Fitting.UI.OptionsWidgetUI import Ui_tabOptions
 from sas.qtgui.Plotting.PlotterData import Data2D
 
+
+@dataclass
+class OptionsState:
+    """
+    Snapshot of the current fit options controls
+    """
+    q_range_min: float
+    q_range_max: float
+    npts: int
+    npts_fit: int
+    log_points: bool
+    weighting: int
 
 class DataWidgetMapper(QtWidgets.QDataWidgetMapper):
     """
@@ -171,7 +185,8 @@ class OptionsWidget(QtWidgets.QWidget, Ui_tabOptions):
             return
         # Update the npts/fit value
         if top.row() in [0, 1, 2]:
-            qmin, qmax, npts, _, _ = self.state()
+            state = self.state
+            qmin, qmax, npts = state.q_range_min, state.q_range_max, state.npts
             # if this is a Q value, update NPt/fit
             value = float(item_text)
             if top.row() == 0:
@@ -258,7 +273,8 @@ class OptionsWidget(QtWidgets.QWidget, Ui_tabOptions):
         # Single signal after all values are consistent
         self.plot_signal.emit()
 
-    def state(self):
+    @property
+    def state(self) -> 'OptionsWidget.OptionsState':
         """
         Returns current state of controls
         """
@@ -267,7 +283,14 @@ class OptionsWidget(QtWidgets.QWidget, Ui_tabOptions):
         npts = int(self.model.item(self.MODEL.index('NPTS')).text())
         npts_fit = int(self.model.item(self.MODEL.index('NPTS_FIT')).text())
         log_points = self.chkLogData.isChecked()
-        return (q_range_min, q_range_max, npts, log_points, self.weighting)
+        return self.OptionsState(
+            q_range_min=q_range_min,
+            q_range_max=q_range_max,
+            npts=npts,
+            npts_fit=npts_fit,
+            log_points=log_points,
+            weighting=self.weighting,
+        )
 
     def setState(self, q_range_min, q_range_max, npts, log_points, weighting):
         """
