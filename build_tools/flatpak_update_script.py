@@ -31,9 +31,6 @@ class Files:
     prefer_wheels: Path
     ignore_pkgs: Path
     input_manifest_file: Path
-    requirements_dev_file: Path | None = None
-    requirements_file: Path | None = None
-    flatpak_requirements_file: Path | None = None
 
     def verify(self) -> bool:
         if not (
@@ -48,10 +45,27 @@ class Files:
             return False
         return True
 
-    def process(self, output_directory: Path):
-        self.requirements_dev_file = process_requirements_file(self.raw_requirements_dev_file, output_directory)
-        self.requirements_file = process_requirements_file(self.raw_requirements_file, output_directory)
-        self.flatpak_requirements_file = process_requirements_file(self.raw_flatpak_requirements_file, output_directory)
+    def process(self, output_directory: Path) -> "ProcessedFiles":
+        requirements_dev_file, already_used = process_requirements_file(
+            self.raw_requirements_dev_file, output_directory
+        )
+        requirements_file, already_used = process_requirements_file(
+            self.raw_requirements_file, output_directory, already_used
+        )
+        flatpak_requirements_file, _ = process_requirements_file(
+            self.raw_flatpak_requirements_file, output_directory, already_used
+        )
+        return ProcessedFiles(
+            raw_requirements_dev_file=self.raw_requirements_dev_file,
+            raw_requirements_file=self.raw_requirements_file,
+            raw_flatpak_requirements_file=self.raw_flatpak_requirements_file,
+            prefer_wheels=self.prefer_wheels,
+            ignore_pkgs=self.ignore_pkgs,
+            input_manifest_file=self.input_manifest_file,
+            requirements_dev_file=requirements_dev_file,
+            requirements_file=requirements_file,
+            flatpak_requirements_file=flatpak_requirements_file,
+        )
 
     @classmethod
     def generate(cls) -> Self:
@@ -63,6 +77,13 @@ class Files:
             ignore_pkgs=Path("ignore_packages.txt"),
             input_manifest_file=Path("org.sasview.sasview.yml.in"),
         )
+
+
+@dataclass
+class ProcessedFiles(Files):
+    requirements_dev_file: Path
+    requirements_file: Path
+    flatpak_requirements_file: Path
 
 
 class ManifestTemplate(Template):
@@ -111,7 +132,9 @@ def generate_requirements(
     )
 
 
-def process_requirements_file(file_path: Path, output_directory: Path) -> Path:
+def process_requirements_file(
+    file_path: Path, output_directory: Path, already_included: list[str] = []
+) -> tuple[Path, list[str]]:
     """This function is needed to remove references to other requirement files
     because the Flatpak builder tool needs to read each file in an isolated
     container. This function completely strips these references because SasView
@@ -119,26 +142,35 @@ def process_requirements_file(file_path: Path, output_directory: Path) -> Path:
     just be copied where these references appears."""
     with open(file_path) as f:
         lines = f.readlines()
-    new_lines = [l for l in lines if "-r " not in l and "-e " not in l]
+    new_lines = [l for l in lines if "-r " not in l and "-e " not in l and l not in already_included]
     new_path = output_directory / "processed_requirements" / file_path.name
     new_path.parent.mkdir(parents=True, exist_ok=True)
     with open(new_path, "w") as f:
         f.writelines(new_lines)
-    return new_path
+    return new_path, new_lines
 
 
-def get_qt_version(requirements_file: Path) -> tuple[str, str]:
+def get_qt_version(requirements_file: Path, override_qt_version: str | None) -> tuple[str, str]:
     """Retrieves the version of QT we are using from the PySide dependency that
     is being used.
 
+    Returns a tuple where the first string is the major version, and the second
+    string includes the patch number. For example, if the version is 6.12.1, the
+    tuple returned will be ('6.12', '6.12.1')
+
     """
-    with open(requirements_file) as f:
-        for req in requirements.parse(f):
-            if cast(str, req.name).lower() == "pyside6":
-                _, raw_version_str = req.specs[0]
-                # Only get the major, and minor numbers; ignore the patch number.
-                return ".".join(raw_version_str.split(".")[:2]), raw_version_str
-    raise ValueError("PySide6 is missing in the supplied requirements file.")
+    if override_qt_version:
+        raw_version_str = override_qt_version
+    else:
+        with open(requirements_file) as f:
+            for req in requirements.parse(f):
+                if cast(str, req.name).lower() == "pyside6":
+                    _, raw_version_str = req.specs[0]
+                    # Only get the major, and minor numbers; ignore the patch number.
+                    break
+            if not raw_version_str:
+                raise ValueError("PySide6 is missing in the supplied requirements file.")
+    return ".".join(raw_version_str.split(".")[:2]), raw_version_str
 
 
 def generate_main_manifest(
@@ -223,12 +255,13 @@ def check_requirements(files: Files) -> bool:
     default=Path.cwd() / "outputs",
     help="The directory where the generated files will be placed.",
 )
+@option("--qt-version", help="Override the QT version used for the Flatpak.", default=None)
 @option(
     "--sasview-version",
     required=True,
     help="The version of SasView the Flatpak is being built for. This should be the tag (excluding the 'v') of SasView the Flatpak will build.",
 )
-def main(output_dir: Path, sasview_version: str):
+def main(output_dir: Path, sasview_version: str, qt_version: str | None):
     """This command will update the Flatpak manifest files which are in turn
     used to build the Flatpak. It will update all the Python depdendencies to
     match the pins which are specified in the requirements files, and update the
@@ -236,31 +269,37 @@ def main(output_dir: Path, sasview_version: str):
     files = Files.generate()
     if not check_requirements(files) or not check_flatpak_available() or not check_pip_generator_on_path():
         exit(1)
-    files.process(output_dir)
-    qt_version, qt_version_with_patch = get_qt_version(files.requirements_file)
+    processed_files = files.process(output_dir)
+    qt_version, qt_version_with_patch = get_qt_version(processed_files.requirements_file, qt_version)
     install_sdk(qt_version)
-    prefer_wheels = packages_str(files.prefer_wheels)
-    ignore_pkgs = packages_str(files.ignore_pkgs)
+    prefer_wheels = packages_str(processed_files.prefer_wheels)
+    ignore_pkgs = packages_str(processed_files.ignore_pkgs)
     if not output_dir.is_dir():
         output_dir.mkdir()
     generate_requirements(
-        files.flatpak_requirements_file,
+        processed_files.flatpak_requirements_file,
         output_dir / "python3-requirements-source-build.json",
         prefer_wheels,
         ignore_pkgs,
         qt_version,
     )
     generate_requirements(
-        files.requirements_dev_file,
+        processed_files.requirements_dev_file,
         output_dir / "python3-requirements-dev.json",
         prefer_wheels,
         ignore_pkgs,
         qt_version,
     )
     generate_requirements(
-        files.requirements_file, output_dir / "python3-requirements.json", prefer_wheels, ignore_pkgs, qt_version
+        processed_files.requirements_file,
+        output_dir / "python3-requirements.json",
+        prefer_wheels,
+        ignore_pkgs,
+        qt_version,
     )
-    generate_main_manifest(files.input_manifest_file, output_dir, qt_version, qt_version_with_patch, sasview_version)
+    generate_main_manifest(
+        processed_files.input_manifest_file, output_dir, qt_version, qt_version_with_patch, sasview_version
+    )
 
 
 if __name__ == "__main__":

@@ -2,6 +2,8 @@ shiboken6
 pyside6
 pyside6-essentials
 pyside6-addons
+pyside6-pdf
+pyside6-webengine
 mako
 setuptools
 packaging
