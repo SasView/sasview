@@ -23,12 +23,12 @@ class NewFittingWidget(QWidget, Ui_FittingWidgetUI):
 
     def __init__(self, parent_perspective: "FittingWindow",  parent: QWidget | None = None, data: SasMeasurement | None = None):
         super().__init__(parent)
+        self.setupUi(self)
         self._parent_perspective = parent_perspective
         self._data = data
         self._fitting_model = NewFittingModel(data, None)
         self.recreateParameterListWidget()
         self._categories = Categories()
-        self.setupUi(self)
         self.setEnablementForDataLoaded()
         self.initCategoryOptions()
 
