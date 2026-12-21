@@ -45,10 +45,6 @@ PARAMETER_LIST_STYLESHEET = """
     }
     """
 
-def setup_parameter_tree(tree: QTreeView):
-    tree.setStyleSheet(PARAMETER_LIST_STYLESHEET)
-    addHeadersToModel(tree.model())
-
 
 class ParameterListWidget(QtWidgets.QWidget):
     """
@@ -89,7 +85,7 @@ class ParameterListWidget(QtWidgets.QWidget):
         if self.fitting_model.model:
             for param in self.fitting_model.model_params.params:
                 self.addParameterToTree(param)
-            setup_parameter_tree(self.tree_view)
+            self._setupTreeView()
         # TODO: This may be inferred from the fittng model instead.
         self.model_key = model_key
 
@@ -107,7 +103,6 @@ class ParameterListWidget(QtWidgets.QWidget):
         self.onDeselectParameters: Callable[[], None] | None = None
         self.onShowModelDescription: Callable[[], QtWidgets.QMenu] | None = None
 
-        self._setupTreeView()
 
     def addParameterToTree(self, param: Parameter):
         # TODO: Events for when these item's value change so that the value in
@@ -126,6 +121,8 @@ class ParameterListWidget(QtWidgets.QWidget):
 
     def _setupTreeView(self) -> None:
         """Configure the tree view with context menu."""
+        self.tree_view.setStyleSheet(PARAMETER_LIST_STYLESHEET)
+        addHeadersToModel(self.tree_view.model())
         self.tree_view.setEditTriggers(QAbstractItemView.CurrentChanged|QAbstractItemView.DoubleClicked|QAbstractItemView.EditKeyPressed|QAbstractItemView.SelectedClicked)
         self.tree_view.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.tree_view.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
