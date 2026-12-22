@@ -54,6 +54,10 @@ class NewFittingModel:
     def is_theory(self) -> bool:
         return self._data is None
 
+    @property
+    def can_fit(self) -> bool:
+        return self._data is not None and any(not p.fixed for p in self._params)
+
     # Note that both `data`, and `model` are both immutable. If either changes,
     # a new instance of this class should be created. Both of them *should not*
     # be reassigned.

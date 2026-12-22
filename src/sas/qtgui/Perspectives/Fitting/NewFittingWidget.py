@@ -38,6 +38,11 @@ class NewFittingWidget(QWidget, Ui_FittingWidgetUI):
 
     def recreateParameterListWidget(self):
         self._parameter_list_widget = ParameterListWidget(self.fitting_model, self.lstParams, self._parent_perspective)
+        self._parameter_list_widget.parameterChanged.connect(self._updateFitButtonState)
+        self._updateFitButtonState()
+
+    def _updateFitButtonState(self):
+        self.cmdFit.setEnabled(self._fitting_model.can_fit)
 
     def initCategoryOptions(self):
         for category_name in self._categories.master_category_dict.keys():
@@ -90,4 +95,5 @@ class NewFittingWidget(QWidget, Ui_FittingWidgetUI):
 
     def onFit(self):
         fit_data = self._fitting_model.do_fit()
+        self._parameter_list_widget.updateTreeFromParameters()
         self._parent_perspective.onNewFit(fit_data)
