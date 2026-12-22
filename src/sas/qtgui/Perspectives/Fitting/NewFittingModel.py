@@ -31,6 +31,14 @@ def _resolve_bounds(
         cur_hi if upper_bound is None else upper_bound,
     )
 
+def _get_raw_parameter_unit(model_info: ModelInfo, param_name: str) -> str:
+    base_name = param_name.removesuffix("_pd")
+    try:
+        sasmodels_param = model_info.parameters[base_name]
+        return sasmodels_param.units
+    except KeyError:
+        raise ValueError(f"{param_name} doesn't exist in model.")
+
 
 class NewFittingModel:
     _data: SasMeasurement | None
