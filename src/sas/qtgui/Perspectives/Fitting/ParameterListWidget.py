@@ -4,17 +4,22 @@ ParameterListWidget - Encapsulates parameter list UI and logic.
 This widget handles parameter selection, constraints, and editing for a parameter table,
 reducing the complexity in FittingWidget.
 """
-from PySide6.QtGui import QStandardItem, QStandardItemModel
-from PySide6.QtWidgets import QTreeView, QAbstractItemView
-from sas.qtgui.Perspectives.Fitting.NewFittingModel import NewFittingModel
-from sas.qtgui.Perspectives.Fitting.FittingUtilities import addHeadersToModel
-from enum import IntEnum
 import logging
 import math
 from collections.abc import Callable
-from bumps.parameter import Parameter
+from enum import IntEnum
+from typing import cast
 
+from bumps.parameter import Parameter
 from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6.QtGui import QStandardItem, QStandardItemModel
+from PySide6.QtWidgets import QAbstractItemView, QTreeView
+
+from sasdata.quantities import units
+from sasdata.quantities.units import NamedUnit
+
+from sas.qtgui.Perspectives.Fitting.FittingUtilities import addHeadersToModel
+from sas.qtgui.Perspectives.Fitting.NewFittingModel import NewFittingModel
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +73,12 @@ def _c_locale() -> QtCore.QLocale:
     locale = QtCore.QLocale.c()
     locale.setNumberOptions(QtCore.QLocale.NumberOption.RejectGroupSeparator)
     return locale
+
+
+def _format_unit(unit: NamedUnit) -> str:
+    if unit == units.none:
+        return "No Unit"
+    return cast(str, unit.symbol)
 
 
 class _BoundValidator(QtGui.QDoubleValidator):
@@ -182,6 +193,16 @@ class ParameterListWidget(QtWidgets.QWidget):
         self.onShowModelDescription: Callable[[], QtWidgets.QMenu] | None = None
 
 
+    def _getUnitText(self, param: Parameter) -> str:
+        assert not self.fitting_model
+        assert param.name, "Parameter has no name."
+        try:
+            unit = self.fitting_model.get_parameter_unit(param)
+            return _format_unit(unit)
+        except ValueError:
+            # The unit can't be parsed as a NamedUnit, so just print it raw.
+            return self.fitting_model.get_raw_parameter_unit(param)
+
     def addParameterToTree(self, param: Parameter):
         name_item = QStandardItem(param.name if param.name else str(param.id))
         name_item.setCheckable(True)
@@ -190,8 +211,7 @@ class ParameterListWidget(QtWidgets.QWidget):
         lower_bound, upper_bound = param.prior.limits
         lower_limit_item = QStandardItem(str(lower_bound))
         upper_limit_item = QStandardItem(str(upper_bound))
-        # TODO: Placeholder; unit should ideally come from a Quantity.
-        units_item = QStandardItem("Unit.")
+        units_item = QStandardItem(self._getUnitText(param))
         items: list[QStandardItem] = [name_item, value_item, lower_limit_item, upper_limit_item, units_item]
         name_item.setEditable(False)
         units_item.setEditable(False)
