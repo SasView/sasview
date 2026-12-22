@@ -1,6 +1,7 @@
 from bumps.fitproblem import FitProblem
 from bumps.fitters import fit
 from bumps.parameter import Parameter
+from copy import copy
 
 from sasdata.data import Quantity, SasMeasurement
 from sasdata.dataset_types import one_dim
@@ -19,6 +20,18 @@ angstroms = symbol_lookup["Ang"]
 inverse_cm = parse_unit("1/cm")
 
 
+def _resolve_bounds(
+    param: Parameter,
+    lower_bound: float | None = None,
+    upper_bound: float | None = None,
+) -> tuple[float, float]:
+    cur_lo, cur_hi = param.prior.limits
+    return (
+        cur_lo if lower_bound is None else lower_bound,
+        cur_hi if upper_bound is None else upper_bound,
+    )
+
+
 class NewFittingModel:
     _data: SasMeasurement | None
     _model_info: ModelInfo | None
@@ -31,6 +44,8 @@ class NewFittingModel:
         if self._model_info:
             self._kernel_model = build_model(self._model_info)
             self._params = list(create_parameters(self._model_info)[0].values())
+            for p in self._params:
+                p.reset_prior()
             # TODO: This is temporary. In a later branch, this should all be
             # configurable from the widget.
             self._params[0].fixed = False
@@ -63,13 +78,41 @@ class NewFittingModel:
             params=self._params
         )
 
-    def set_parameter(self, param_name: str, new_value: Quantity):
+    def _get_parameter(self, param_name: str) -> Parameter:
         for p in self._params:
             if param_name == p.name:
-                # TODO: Handle unit conversions.
-                p.value = new_value.value
-                return
+                return p
         raise ValueError(f"{param_name} doesn't exist in this model.")
+
+    def set_parameter(
+        self,
+        param_name: str,
+        *,
+        value: float | None = None,
+        lower_bound: float | None = None,
+        upper_bound: float | None = None,
+        fixed: bool | None = None,
+    ):
+        param = self._get_parameter(param_name)
+        new_bounds = _resolve_bounds(param, lower_bound, upper_bound)
+
+        candidate = copy(param)
+        if value is not None:
+            # TODO: Handle unit conversions (e.g. via Quantity).
+            candidate.value = value
+        candidate.bounds = new_bounds
+        if fixed is not None:
+            candidate.fixed = fixed
+        candidate.reset_prior()
+        if not candidate.valid():
+            raise ValueError(f"Invalid parameter update for {param_name}.")
+
+        if value is not None:
+            param.value = value
+        param.bounds = new_bounds
+        if fixed is not None:
+            param.fixed = fixed
+        param.reset_prior()
 
     def do_fit(self) -> SasMeasurement:
         calculator = self._kernel_model.make_kernel([q_axis.value for q_axis in self._data.abscissae.axes])
