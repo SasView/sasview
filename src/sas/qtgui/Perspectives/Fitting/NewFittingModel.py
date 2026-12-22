@@ -96,6 +96,8 @@ class NewFittingModel:
         param = self._get_parameter(param_name)
         new_bounds = _resolve_bounds(param, lower_bound, upper_bound)
 
+        # Create a candidate so that if the new param isn't valid, we can fail
+        # without any changes being made.
         candidate = copy(param)
         if value is not None:
             # TODO: Handle unit conversions (e.g. via Quantity).
