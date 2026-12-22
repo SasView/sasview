@@ -131,6 +131,10 @@ class ParameterListWidget(QtWidgets.QWidget):
         self.tree_view.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
         self.tree_view.customContextMenuRequested.connect(self.showContextMenu)
         self.tree_view.selectionModel().selectionChanged.connect(self._onSelectionChanged)
+        self._qt_tree_model.itemChanged.connect(self._onItemChanged)
+
+    def _onItemChanged(self, item: QStandardItem) -> None:
+        pass
 
     def _onSelectionChanged(self) -> None:
         """Handle selection changes in the tree view."""
