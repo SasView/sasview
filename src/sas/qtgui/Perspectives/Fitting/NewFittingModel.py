@@ -88,7 +88,7 @@ class NewFittingModel:
             params=self._params
         )
 
-    def _get_parameter(self, param_name: str) -> Parameter:
+    def parameter_from_name(self, param_name: str) -> Parameter:
         for p in self._params:
             if param_name == p.name:
                 return p
@@ -118,7 +118,7 @@ class NewFittingModel:
         upper_bound: float | None = None,
         fixed: bool | None = None,
     ):
-        param = self._get_parameter(param_name)
+        param = self.parameter_from_name(param_name)
         new_bounds = _resolve_bounds(param, lower_bound, upper_bound)
 
         # Create a candidate so that if the new param isn't valid, we can fail
