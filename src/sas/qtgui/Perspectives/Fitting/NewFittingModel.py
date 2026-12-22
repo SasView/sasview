@@ -92,6 +92,21 @@ class NewFittingModel:
                 return p
         raise ValueError(f"{param_name} doesn't exist in this model.")
 
+    def get_parameter_unit(self, param_name: str) -> NamedUnit | None:
+        if not self._model_info:
+            raise ValueError("No model has been selected.")
+        self._get_parameter(param_name)
+        raw_unit = _get_raw_parameter_unit(self._model_info, param_name).strip()
+        if not raw_unit or raw_unit.lower() == "none":
+            return units.none
+        try:
+            # Try to find the named unit, but sometimes the raw unit string
+            # might not be parsable. If this is the case, then we'll just return
+            # None, and the caller can deal with this.
+            return find_named_unit(parse_unit(raw_unit))
+        except ValueError:
+            return None
+
     def set_parameter(
         self,
         param_name: str,
