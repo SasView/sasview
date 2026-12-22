@@ -108,6 +108,9 @@ class ParameterListWidget(QtWidgets.QWidget):
         # the parameter is changed as well.
         name_item = QStandardItem(param.name if param.name else str(param.id))
         name_item.setCheckable(True)
+        name_item.setCheckState(
+            QtCore.Qt.CheckState.Checked if not param.fixed else QtCore.Qt.CheckState.Unchecked
+        )
         value_item = QStandardItem(str(param.value))
         lower_limit_item = QStandardItem(str(param.limits[0]))
         upper_limit_item = QStandardItem(str(param.limits[1]))
