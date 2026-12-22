@@ -7,7 +7,7 @@ from bumps.parameter import Parameter
 from sasdata.data import Quantity, SasMeasurement
 from sasdata.dataset_types import one_dim
 from sasdata.quantities import units
-from sasdata.quantities.unit_parser import find_named_unit, parse_unit
+from sasdata.quantities.unit_parser import parse_named_unit, parse_unit
 from sasdata.quantities.units import NamedUnit, symbol_lookup
 from sasmodels.bumps_model import create_parameters
 from sasmodels.core import build_model
@@ -94,7 +94,7 @@ class NewFittingModel:
                 return p
         raise ValueError(f"{param_name} doesn't exist in this model.")
 
-    def get_parameter_unit(self, param: Parameter) -> NamedUnit | None:
+    def get_parameter_unit(self, param: Parameter) -> NamedUnit:
         if not self._model_info:
             raise ValueError("No model has been selected.")
         if param not in self._params or param.name is None:
@@ -102,13 +102,7 @@ class NewFittingModel:
         raw_unit = _get_raw_parameter_unit(self._model_info, param.name).strip()
         if not raw_unit or raw_unit.lower() == "none":
             return units.none
-        try:
-            # Try to find the named unit, but sometimes the raw unit string
-            # might not be parsable. If this is the case, then we'll just return
-            # None, and the caller can deal with this.
-            return find_named_unit(parse_unit(raw_unit))
-        except ValueError:
-            return None
+        return parse_named_unit(raw_unit)
 
     def set_parameter(
         self,
