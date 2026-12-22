@@ -166,12 +166,13 @@ class ParameterListWidget(QtWidgets.QWidget):
                     new_val = float(item.text())
                     self.fitting_model.set_parameter(param_name, lower_bound=new_val)
                     if param.prior.limits[0] != new_val:
-                        self._syncCellFromParam(item, param)
+                        raise ValueError
                 case ParameterColumn.MAX:
                     new_val = float(item.text())
                     self.fitting_model.set_parameter(param_name, upper_bound=new_val)
                     if param.prior.limits[1] != new_val:
-                        self._syncCellFromParam(item, param)
+                        raise ValueError
+        # If the changes were rejected, revert back to what the model holds.
         except ValueError:
             self._syncCellFromParam(item, param)
 
