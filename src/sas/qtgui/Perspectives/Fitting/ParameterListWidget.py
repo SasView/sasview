@@ -194,7 +194,7 @@ class ParameterListWidget(QtWidgets.QWidget):
 
 
     def _getUnitText(self, param: Parameter) -> str:
-        assert not self.fitting_model
+        assert self.fitting_model
         assert param.name, "Parameter has no name."
         try:
             unit = self.fitting_model.get_parameter_unit(param)
