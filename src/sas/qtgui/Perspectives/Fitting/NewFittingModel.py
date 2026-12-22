@@ -46,10 +46,6 @@ class NewFittingModel:
             self._params = list(create_parameters(self._model_info)[0].values())
             for p in self._params:
                 p.reset_prior()
-            # TODO: This is temporary. In a later branch, this should all be
-            # configurable from the widget.
-            self._params[0].fixed = False
-            print(self._params)
         else:
             self._params = []
             self._kernel_model = None
