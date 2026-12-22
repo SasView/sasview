@@ -133,8 +133,10 @@ class ParameterListWidget(QtWidgets.QWidget):
         self.tree_view.selectionModel().selectionChanged.connect(self._onSelectionChanged)
         self._qt_tree_model.itemChanged.connect(self._onItemChanged)
 
-    def _onItemChanged(self, item: QStandardItem) -> None:
-        pass
+    def _onItemChanged(self, item: QStandardItem):
+        if item.column() == 0:
+            is_checked = item.checkState() == QtCore.Qt.CheckState.Checked
+            self.fitting_model.set_parameter(item.text(), fixed=not is_checked)
 
     def _onSelectionChanged(self) -> None:
         """Handle selection changes in the tree view."""
