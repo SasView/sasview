@@ -133,6 +133,7 @@ class ParameterListWidget(QtWidgets.QWidget):
     selectionChangedSignal = QtCore.Signal(list)  # list of selected row indices
     parameterSelectedSignal = QtCore.Signal(bool)  # parameter selected/deselected for fitting
     constraintRequestedSignal = QtCore.Signal(str, list)  # action type, selected rows
+    parameterChanged = QtCore.Signal()
 
     # Fields
     _qt_tree_model: QStandardItemModel
@@ -251,9 +252,14 @@ class ParameterListWidget(QtWidgets.QWidget):
                     self.fitting_model.set_parameter(param_name, upper_bound=new_val)
                     if param.prior.limits[1] != new_val:
                         raise ValueError
+                case _:
+                    return
         # If the changes were rejected, revert back to what the model holds.
         except ValueError:
             self._syncCellFromParam(item, param)
+            return
+
+        self.parameterChanged.emit()
 
     def _onSelectionChanged(self) -> None:
         """Handle selection changes in the tree view."""
