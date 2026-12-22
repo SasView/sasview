@@ -94,13 +94,14 @@ class NewFittingModel:
                 return p
         raise ValueError(f"{param_name} doesn't exist in this model.")
 
+    def get_raw_parameter_unit(self, param: Parameter) -> str:
+        assert self._model_info, "No model has been selected."
+        assert param.name, "Parameter has no name."
+        return _get_raw_parameter_unit(self._model_info, param.name).strip()
+
     def get_parameter_unit(self, param: Parameter) -> NamedUnit:
-        if not self._model_info:
-            raise ValueError("No model has been selected.")
-        if param not in self._params or param.name is None:
-            raise ValueError(f"{param.name} doesn't exist in this model.")
-        raw_unit = _get_raw_parameter_unit(self._model_info, param.name).strip()
-        if not raw_unit or raw_unit.lower() == "none":
+        raw_unit = self.get_raw_parameter_unit(param)
+        if raw_unit.lower() == "none":
             return units.none
         return parse_named_unit(raw_unit)
 
