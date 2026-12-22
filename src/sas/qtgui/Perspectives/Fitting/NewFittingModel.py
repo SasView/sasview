@@ -34,9 +34,8 @@ def _resolve_bounds(
     )
 
 def _get_raw_parameter_unit(model_info: ModelInfo, param_name: str) -> str:
-    base_name = param_name.removesuffix("_pd")
     try:
-        sasmodels_param = model_info.parameters[base_name]
+        sasmodels_param = model_info.parameters[param_name]
         return sasmodels_param.units
     except KeyError:
         raise ValueError(f"{param_name} doesn't exist in model.")
