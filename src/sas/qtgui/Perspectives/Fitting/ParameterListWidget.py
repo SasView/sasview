@@ -55,6 +55,14 @@ class ParameterColumn(IntEnum):
     UNITS = 4
 
 
+def _set_checked(item: QStandardItem, checked: bool):
+    item.setCheckState(QtCore.Qt.CheckState.Checked if checked else QtCore.Qt.CheckState.Unchecked)
+
+
+def _is_checked(item: QStandardItem) -> bool:
+    return item.checkState() == QtCore.Qt.CheckState.Checked
+
+
 class ParameterListWidget(QtWidgets.QWidget):
     """
     Widget for managing a parameter list with selection, constraints, and editing capabilities.
@@ -115,9 +123,7 @@ class ParameterListWidget(QtWidgets.QWidget):
     def addParameterToTree(self, param: Parameter):
         name_item = QStandardItem(param.name if param.name else str(param.id))
         name_item.setCheckable(True)
-        name_item.setCheckState(
-            QtCore.Qt.CheckState.Checked if not param.fixed else QtCore.Qt.CheckState.Unchecked
-        )
+        _set_checked(name_item, not param.fixed)
         value_item = QStandardItem(str(param.value))
         lower_bound, upper_bound = param.prior.limits
         lower_limit_item = QStandardItem(str(lower_bound))
@@ -158,8 +164,7 @@ class ParameterListWidget(QtWidgets.QWidget):
         try:
             match item.column():
                 case ParameterColumn.NAME:
-                    is_checked = item.checkState() == QtCore.Qt.CheckState.Checked
-                    self.fitting_model.set_parameter(param_name, fixed=not is_checked)
+                    self.fitting_model.set_parameter(param_name, fixed=not _is_checked(item))
                 case ParameterColumn.VALUE:
                     self.fitting_model.set_parameter(param_name, value=float(item.text()))
                 case ParameterColumn.MIN:
