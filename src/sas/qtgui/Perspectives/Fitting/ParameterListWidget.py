@@ -112,8 +112,9 @@ class ParameterListWidget(QtWidgets.QWidget):
             QtCore.Qt.CheckState.Checked if not param.fixed else QtCore.Qt.CheckState.Unchecked
         )
         value_item = QStandardItem(str(param.value))
-        lower_limit_item = QStandardItem(str(param.limits[0]))
-        upper_limit_item = QStandardItem(str(param.limits[1]))
+        lower_bound, upper_bound = param.prior.limits
+        lower_limit_item = QStandardItem(str(lower_bound))
+        upper_limit_item = QStandardItem(str(upper_bound))
         # TODO: Placeholder; unit should ideally come from a Quantity.
         units_item = QStandardItem("Unit.")
         items: list[QStandardItem] = [name_item, value_item, lower_limit_item, upper_limit_item, units_item]
