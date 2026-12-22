@@ -3,7 +3,7 @@ import numpy
 import pytest
 
 # Local
-from sas.qtgui.Perspectives.Fitting.FittingWidget import FittingLogic
+from sas.qtgui.Perspectives.Fitting.FittingLogic import FittingLogic
 from sas.qtgui.Plotting.PlotterData import Data1D, Data2D
 
 

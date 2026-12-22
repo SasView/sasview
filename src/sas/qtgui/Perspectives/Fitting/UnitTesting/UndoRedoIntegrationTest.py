@@ -594,7 +594,7 @@ class TestFitResultUndo:
         old_params = w._get_parameter_dict()
         param_dict = {n: (v + 1.0, 0.01) for n, v in old_params.items()}
         monkeypatch.setattr(
-            w.fitting_controller, 'paramDictFromResults', lambda *a, **kw: param_dict
+            w, 'paramDictFromResults', lambda *a, **kw: param_dict
         )
 
         # Make updateModelFromList actually modify the kernel so new_params != old_params
@@ -603,7 +603,7 @@ class TestFitResultUndo:
                 w.logic.kernel_module.setParam(name, val)
 
         monkeypatch.setattr(
-            w.fitting_controller, 'updateModelFromList', fake_update
+            w, 'updateModelFromList', fake_update
         )
 
         result = self._make_fit_result(w)
@@ -619,12 +619,12 @@ class TestFitResultUndo:
         w = widget_with_model
         w.kernel_module_copy = copy.deepcopy(w.logic.kernel_module)
 
-        monkeypatch.setattr(w.fitting_controller, 'updateModelFromList', lambda *a, **kw: None)
+        monkeypatch.setattr(w, 'updateModelFromList', lambda *a, **kw: None)
         monkeypatch.setattr(w.polydispersity_widget, 'updatePolyModelFromList', lambda *a, **kw: None)
         monkeypatch.setattr(w.magnetism_widget, 'updateMagnetModelFromList', lambda *a, **kw: None)
         monkeypatch.setattr(w, 'onPlot', lambda *a, **kw: None)
         monkeypatch.setattr(
-            w.fitting_controller, 'paramDictFromResults',
+            w, 'paramDictFromResults',
             lambda *a, **kw: {n: (v, 0.01) for n, v in w._get_parameter_dict().items()}
         )
 
@@ -658,7 +658,7 @@ class TestFitResultUndo:
 
         old_params = w._get_parameter_dict()
         param_dict = {n: (v + 1.0, 0.01) for n, v in old_params.items()}
-        monkeypatch.setattr(w.fitting_controller, 'paramDictFromResults', lambda *a, **kw: param_dict)
+        monkeypatch.setattr(w, 'paramDictFromResults', lambda *a, **kw: param_dict)
 
         assert not w.has_error_column
         cols_before = w._model_model.columnCount()
@@ -686,7 +686,7 @@ class TestUndoStackDuringFit:
         """onFit should leave the undo stack enabled (suppressed() handles blocking)."""
         w = widget_with_model
 
-        monkeypatch.setattr(w.fitting_controller, 'prepareFitters', lambda *a, **kw: ([MagicMock()], 0))
+        monkeypatch.setattr(w, 'prepareFitters', lambda *a, **kw: ([MagicMock()], 0))
         monkeypatch.setattr(w, 'disableInteractiveElements', lambda *a, **kw: None)
         monkeypatch.setattr('twisted.internet.threads.deferToThread', lambda *a, **kw: MagicMock())
         # Non-twisted path: prevent a real FitThread from running in the
@@ -742,13 +742,13 @@ class TestGuiManagerUndoHookSignalChain:
 
         old_params = w._get_parameter_dict()
         param_dict = {n: (v + 1.0, 0.01) for n, v in old_params.items()}
-        monkeypatch.setattr(w.fitting_controller, 'paramDictFromResults', lambda *a, **kw: param_dict)
+        monkeypatch.setattr(w, 'paramDictFromResults', lambda *a, **kw: param_dict)
 
         def fake_update(pd):
             for name, (val, _err) in pd.items():
                 w.logic.kernel_module.setParam(name, val)
 
-        monkeypatch.setattr(w.fitting_controller, 'updateModelFromList', fake_update)
+        monkeypatch.setattr(w, 'updateModelFromList', fake_update)
 
     def test_stack_changed_calls_handler_on_push(self, widget_with_model):
         """stackChanged should fire when push() is called."""
