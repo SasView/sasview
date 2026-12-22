@@ -8,6 +8,7 @@ from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QTreeView, QAbstractItemView
 from sas.qtgui.Perspectives.Fitting.NewFittingModel import NewFittingModel
 from sas.qtgui.Perspectives.Fitting.FittingUtilities import addHeadersToModel
+from enum import IntEnum
 import logging
 from collections.abc import Callable
 from bumps.parameter import Parameter
@@ -44,6 +45,14 @@ PARAMETER_LIST_STYLESHEET = """
         background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #6b9be8, stop: 1 #577fbf);
     }
     """
+
+
+class ParameterColumn(IntEnum):
+    NAME = 0
+    VALUE = 1
+    MIN = 2
+    MAX = 3
+    UNITS = 4
 
 
 class ParameterListWidget(QtWidgets.QWidget):
@@ -134,31 +143,31 @@ class ParameterListWidget(QtWidgets.QWidget):
     def _syncCellFromParam(self, item: QStandardItem, param: Parameter):
         with QtCore.QSignalBlocker(self._qt_tree_model):
             match item.column():
-                case 1:
+                case ParameterColumn.VALUE:
                     item.setText(str(param.value))
-                case 2:
+                case ParameterColumn.MIN:
                     item.setText(str(param.prior.limits[0]))
-                case 3:
+                case ParameterColumn.MAX:
                     item.setText(str(param.prior.limits[1]))
 
     def _onItemChanged(self, item: QStandardItem):
         row = item.row()
-        param_name = self._qt_tree_model.item(row, 0).text()
+        param_name = self._qt_tree_model.item(row, ParameterColumn.NAME).text()
         param = self.fitting_model.model_params.params[row]
 
         try:
             match item.column():
-                case 0:
+                case ParameterColumn.NAME:
                     is_checked = item.checkState() == QtCore.Qt.CheckState.Checked
                     self.fitting_model.set_parameter(param_name, fixed=not is_checked)
-                case 1:
+                case ParameterColumn.VALUE:
                     self.fitting_model.set_parameter(param_name, value=float(item.text()))
-                case 2:
+                case ParameterColumn.MIN:
                     new_val = float(item.text())
                     self.fitting_model.set_parameter(param_name, lower_bound=new_val)
                     if param.prior.limits[0] != new_val:
                         self._syncCellFromParam(item, param)
-                case 3:
+                case ParameterColumn.MAX:
                     new_val = float(item.text())
                     self.fitting_model.set_parameter(param_name, upper_bound=new_val)
                     if param.prior.limits[1] != new_val:
