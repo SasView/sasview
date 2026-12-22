@@ -53,7 +53,12 @@ class NewFittingModel:
         self._model_info = model_to_use
         if self._model_info:
             self._kernel_model = build_model(self._model_info)
-            self._params = list(create_parameters(self._model_info)[0].values())
+            # Don't include the polydispersity parameters for now; we'll handle them later.
+            self._params = [
+                param
+                for name, param in create_parameters(self._model_info)[0].items()
+                if "pd" not in name
+            ]
             for p in self._params:
                 p.reset_prior()
         else:
