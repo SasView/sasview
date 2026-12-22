@@ -1,12 +1,14 @@
+from copy import copy
+
 from bumps.fitproblem import FitProblem
 from bumps.fitters import fit
 from bumps.parameter import Parameter
-from copy import copy
 
 from sasdata.data import Quantity, SasMeasurement
 from sasdata.dataset_types import one_dim
-from sasdata.quantities.unit_parser import parse_unit
-from sasdata.quantities.units import symbol_lookup
+from sasdata.quantities import units
+from sasdata.quantities.unit_parser import find_named_unit, parse_unit
+from sasdata.quantities.units import NamedUnit, symbol_lookup
 from sasmodels.bumps_model import create_parameters
 from sasmodels.core import build_model
 from sasmodels.kernel import KernelModel
