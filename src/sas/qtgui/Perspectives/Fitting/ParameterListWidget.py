@@ -104,8 +104,6 @@ class ParameterListWidget(QtWidgets.QWidget):
 
 
     def addParameterToTree(self, param: Parameter):
-        # TODO: Events for when these item's value change so that the value in
-        # the parameter is changed as well.
         name_item = QStandardItem(param.name if param.name else str(param.id))
         name_item.setCheckable(True)
         name_item.setCheckState(
@@ -133,10 +131,40 @@ class ParameterListWidget(QtWidgets.QWidget):
         self.tree_view.selectionModel().selectionChanged.connect(self._onSelectionChanged)
         self._qt_tree_model.itemChanged.connect(self._onItemChanged)
 
+    def _syncCellFromParam(self, item: QStandardItem, param: Parameter):
+        with QtCore.QSignalBlocker(self._qt_tree_model):
+            match item.column():
+                case 1:
+                    item.setText(str(param.value))
+                case 2:
+                    item.setText(str(param.prior.limits[0]))
+                case 3:
+                    item.setText(str(param.prior.limits[1]))
+
     def _onItemChanged(self, item: QStandardItem):
-        if item.column() == 0:
-            is_checked = item.checkState() == QtCore.Qt.CheckState.Checked
-            self.fitting_model.set_parameter(item.text(), fixed=not is_checked)
+        row = item.row()
+        param_name = self._qt_tree_model.item(row, 0).text()
+        param = self.fitting_model.model_params.params[row]
+
+        try:
+            match item.column():
+                case 0:
+                    is_checked = item.checkState() == QtCore.Qt.CheckState.Checked
+                    self.fitting_model.set_parameter(param_name, fixed=not is_checked)
+                case 1:
+                    self.fitting_model.set_parameter(param_name, value=float(item.text()))
+                case 2:
+                    new_val = float(item.text())
+                    self.fitting_model.set_parameter(param_name, lower_bound=new_val)
+                    if param.prior.limits[0] != new_val:
+                        self._syncCellFromParam(item, param)
+                case 3:
+                    new_val = float(item.text())
+                    self.fitting_model.set_parameter(param_name, upper_bound=new_val)
+                    if param.prior.limits[1] != new_val:
+                        self._syncCellFromParam(item, param)
+        except ValueError:
+            self._syncCellFromParam(item, param)
 
     def _onSelectionChanged(self) -> None:
         """Handle selection changes in the tree view."""
