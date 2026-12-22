@@ -146,6 +146,17 @@ class ParameterListWidget(QtWidgets.QWidget):
         self.tree_view.selectionModel().selectionChanged.connect(self._onSelectionChanged)
         self._qt_tree_model.itemChanged.connect(self._onItemChanged)
 
+    def updateTreeFromParameters(self):
+        if not self.fitting_model.model:
+            return
+        with QtCore.QSignalBlocker(self._qt_tree_model):
+            for row, param in enumerate(self.fitting_model.model_params.params):
+                lower_bound, upper_bound = param.prior.limits
+                _set_checked(self._qt_tree_model.item(row, ParameterColumn.NAME), not param.fixed)
+                self._qt_tree_model.item(row, ParameterColumn.VALUE).setText(str(param.value))
+                self._qt_tree_model.item(row, ParameterColumn.MIN).setText(str(lower_bound))
+                self._qt_tree_model.item(row, ParameterColumn.MAX).setText(str(upper_bound))
+
     def _syncCellFromParam(self, item: QStandardItem, param: Parameter):
         with QtCore.QSignalBlocker(self._qt_tree_model):
             match item.column():
