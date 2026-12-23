@@ -114,14 +114,18 @@ class NewFittingModel:
 
     def set_parameter(
         self,
-        param_name: str,
+        raw_param: Parameter | str,
         *,
         value: float | None = None,
         lower_bound: float | None = None,
         upper_bound: float | None = None,
         fixed: bool | None = None,
     ):
-        param = self.parameter_from_name(param_name)
+        if isinstance(raw_param, str):
+            param = self.parameter_from_name(raw_param)
+        else:
+            assert isinstance(raw_param, Parameter)
+            param = raw_param
         new_bounds = _resolve_bounds(param, lower_bound, upper_bound)
 
         # Create a candidate so that if the new param isn't valid, we can fail
