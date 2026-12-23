@@ -338,6 +338,12 @@ class ParameterListWidget(QtWidgets.QWidget):
             selected_param = self.fitting_model.get_parameter(r)
             self.fitting_model.set_parameter(selected_param, fixed=new_value)
 
+    def onSelectParamsForFitting(self):
+        self.toggleParameterFixed(False)
+
+    def onDeselectParamsForFitting(self):
+        self.toggleParameterFixed(True)
+
     def createParameterContextMenu(self, rows: list[int]) -> QtWidgets.QMenu | None:
         """
         Create context menu for the parameter selection.
@@ -368,9 +374,11 @@ class ParameterListWidget(QtWidgets.QWidget):
 
         # Create actions
         actionSelect = QtGui.QAction(self)
+        actionSelect.triggered.connect(self.onSelectParamsForFitting)
         actionSelect.setText("Select " + param_string + " for fitting")
 
         actionDeselect = QtGui.QAction(self)
+        actionDeselect.triggered.connect(self.onDeselectParamsForFitting)
         actionDeselect.setText("De-select " + param_string + " from fitting")
 
         actionConstrain = QtGui.QAction(self)
