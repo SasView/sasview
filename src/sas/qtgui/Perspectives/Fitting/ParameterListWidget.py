@@ -149,6 +149,7 @@ class ParameterListWidget(QtWidgets.QWidget):
     # Fields
     _qt_tree_model: QStandardItemModel
     _delegate: _ParameterItemDelegate | None
+    _tree_view_setup: bool
 
     def __init__(
         self,
@@ -168,8 +169,9 @@ class ParameterListWidget(QtWidgets.QWidget):
         super().__init__(parent)
 
         self.tree_view = parameter_tree
-        self._qt_tree_model = QStandardItemModel()
+        self._qt_tree_model = QStandardItemModel(self)
         self._delegate = None
+        self._tree_view_setup = False
         self.tree_view.setModel(self._qt_tree_model)
         self.fitting_model = fitting_model
         if self.fitting_model.model:
@@ -229,6 +231,19 @@ class ParameterListWidget(QtWidgets.QWidget):
         self.tree_view.customContextMenuRequested.connect(self.showContextMenu)
         self.tree_view.selectionModel().selectionChanged.connect(self._onSelectionChanged)
         self._qt_tree_model.itemChanged.connect(self._onItemChanged)
+        self._tree_view_setup = True
+
+    def cleanup(self):
+        """Disconnect signals attached to the shared tree view and internal model."""
+        if not self._tree_view_setup:
+            return
+        self.tree_view.customContextMenuRequested.disconnect(self.showContextMenu)
+        if self.tree_view.model() is self._qt_tree_model:
+            selection_model = self.tree_view.selectionModel()
+            if selection_model is not None:
+                selection_model.selectionChanged.disconnect(self._onSelectionChanged)
+        self._qt_tree_model.itemChanged.disconnect(self._onItemChanged)
+        self._tree_view_setup = False
 
     def updateTreeFromParameters(self):
         if not self.fitting_model.model:
