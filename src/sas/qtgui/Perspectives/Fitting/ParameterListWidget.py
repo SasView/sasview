@@ -244,6 +244,9 @@ class ParameterListWidget(QtWidgets.QWidget):
     def _syncCellFromParam(self, item: QStandardItem, param: Parameter):
         with QtCore.QSignalBlocker(self._qt_tree_model):
             match item.column():
+                # Name column is also where the selection checkbox is.
+                case ParameterColumn.NAME:
+                    _set_checked(item, not param.fixed)
                 case ParameterColumn.VALUE:
                     item.setText(str(param.value))
                 case ParameterColumn.MIN:
