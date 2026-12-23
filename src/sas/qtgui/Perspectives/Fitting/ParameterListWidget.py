@@ -387,48 +387,49 @@ class ParameterListWidget(QtWidgets.QWidget):
         actionDeselect.triggered.connect(self.onDeselectParamsForFitting)
         actionDeselect.setText("De-select " + param_string + " from fitting")
 
-        actionConstrain = QtGui.QAction(self)
-        actionConstrain.setText("Constrain " + param_string + to_string)
+        # TODO: Constraints are commented out for now until simulataneous fitting is supported.
+        # actionConstrain = QtGui.QAction(self)
+        # actionConstrain.setText("Constrain " + param_string + to_string)
 
-        actionRemoveConstraint = QtGui.QAction(self)
-        actionRemoveConstraint.setText("Remove constraint")
+        # actionRemoveConstraint = QtGui.QAction(self)
+        # actionRemoveConstraint.setText("Remove constraint")
 
-        actionEditConstraint = QtGui.QAction(self)
-        actionEditConstraint.setText("Edit constraint")
+        # actionEditConstraint = QtGui.QAction(self)
+        # actionEditConstraint.setText("Edit constraint")
 
-        actionMutualMultiConstrain = QtGui.QAction(self)
-        actionMutualMultiConstrain.setText("Mutual constrain of selected parameters...")
+        # actionMutualMultiConstrain = QtGui.QAction(self)
+        # actionMutualMultiConstrain.setText("Mutual constrain of selected parameters...")
 
         # Build menu
         menu.addAction(actionSelect)
         menu.addAction(actionDeselect)
         menu.addSeparator()
 
-        if has_constraints:
-            menu.addAction(actionRemoveConstraint)
-            if num_rows == 1 and has_real_constraints:
-                menu.addAction(actionEditConstraint)
-        else:
-            if num_rows == 2:
-                menu.addAction(actionMutualMultiConstrain)
-            else:
-                menu.addAction(actionConstrain)
+        # if has_constraints:
+        #     menu.addAction(actionRemoveConstraint)
+        #     if num_rows == 1 and has_real_constraints:
+        #         menu.addAction(actionEditConstraint)
+        # else:
+        #     if num_rows == 2:
+        #         menu.addAction(actionMutualMultiConstrain)
+        #     else:
+        #         menu.addAction(actionConstrain)
 
         # Connect actions to callbacks
         if self.onSelectParameters:
             actionSelect.triggered.connect(self.onSelectParameters)
         if self.onDeselectParameters:
             actionDeselect.triggered.connect(self.onDeselectParameters)
-        if self.onAddSimpleConstraint:
-            actionConstrain.triggered.connect(self.onAddSimpleConstraint)
-        if self.onDeleteConstraint:
-            actionRemoveConstraint.triggered.connect(self.onDeleteConstraint)
-        if self.onEditConstraint:
-            actionEditConstraint.triggered.connect(self.onEditConstraint)
-        if self.onShowMultiConstraint and self.tree_view:
-            actionMutualMultiConstrain.triggered.connect(
-                lambda: self.onShowMultiConstraint(self.tree_view)
-            )
+        # if self.onAddSimpleConstraint:
+        #     actionConstrain.triggered.connect(self.onAddSimpleConstraint)
+        # if self.onDeleteConstraint:
+        #     actionRemoveConstraint.triggered.connect(self.onDeleteConstraint)
+        # if self.onEditConstraint:
+        #     actionEditConstraint.triggered.connect(self.onEditConstraint)
+        # if self.onShowMultiConstraint and self.tree_view:
+        #     actionMutualMultiConstrain.triggered.connect(
+        #         lambda: self.onShowMultiConstraint(self.tree_view)
+        #     )
 
         return menu
 
