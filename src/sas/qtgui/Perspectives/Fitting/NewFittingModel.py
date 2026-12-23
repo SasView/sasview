@@ -139,7 +139,7 @@ class NewFittingModel:
             candidate.fixed = fixed
         candidate.reset_prior()
         if not candidate.valid():
-            raise ValueError(f"Invalid parameter update for {param_name}.")
+            raise ValueError(f"Invalid parameter update for {param.name}.")
 
         if value is not None:
             param.value = value
