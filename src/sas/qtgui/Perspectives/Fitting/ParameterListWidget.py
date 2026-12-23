@@ -329,7 +329,7 @@ class ParameterListWidget(QtWidgets.QWidget):
                 logger.error("Error generating context menu: %s" % ex)
 
     def toggleParameterFixed(self, new_value: bool):
-        selected_indices = self.tree_view.selectedIndexes()
+        selected_indices = self.tree_view.selectionModel().selectedRows()
         rows = [i.row() for i in selected_indices]
         for r in rows:
             # TODO: Need to get this index into a parameter. Might be good if
