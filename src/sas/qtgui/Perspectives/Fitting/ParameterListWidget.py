@@ -328,6 +328,16 @@ class ParameterListWidget(QtWidgets.QWidget):
             except AttributeError as ex:
                 logger.error("Error generating context menu: %s" % ex)
 
+    def toggleParameterFixed(self, new_value: bool):
+        selected_indices = self.tree_view.selectedIndexes()
+        rows = [i.row() for i in selected_indices]
+        for r in rows:
+            # TODO: Need to get this index into a parameter. Might be good if
+            # the parameter list in NewFittingModel is exposed, and that way I
+            # can just look it up with the row number.
+            selected_param = self.fitting_model.get_parameter(r)
+            self.fitting_model.set_parameter(selected_param, fixed=new_value)
+
     def createParameterContextMenu(self, rows: list[int]) -> QtWidgets.QMenu | None:
         """
         Create context menu for the parameter selection.
