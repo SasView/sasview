@@ -331,12 +331,13 @@ class ParameterListWidget(QtWidgets.QWidget):
     def toggleParameterFixed(self, new_value: bool):
         selected_indices = self.tree_view.selectionModel().selectedRows()
         rows = [i.row() for i in selected_indices]
-        for r in rows:
+        for i, r in zip(selected_indices, rows):
             # TODO: Need to get this index into a parameter. Might be good if
             # the parameter list in NewFittingModel is exposed, and that way I
             # can just look it up with the row number.
             selected_param = self.fitting_model.get_parameter(r)
             self.fitting_model.set_parameter(selected_param, fixed=new_value)
+            self._syncCellFromParam(self._qt_tree_model.itemFromIndex(i), selected_param)
 
     def onSelectParamsForFitting(self):
         self.toggleParameterFixed(False)
