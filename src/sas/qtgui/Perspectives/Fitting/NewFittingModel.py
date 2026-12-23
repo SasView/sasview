@@ -109,6 +109,9 @@ class NewFittingModel:
             return units.none
         return parse_named_unit(raw_unit)
 
+    def get_parameter(self, index: int) -> Parameter:
+        return self._params[index]
+
     def set_parameter(
         self,
         param_name: str,
