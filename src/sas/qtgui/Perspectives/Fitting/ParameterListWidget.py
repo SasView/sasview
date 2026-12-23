@@ -341,6 +341,8 @@ class ParameterListWidget(QtWidgets.QWidget):
             selected_param = self.fitting_model.get_parameter(r)
             self.fitting_model.set_parameter(selected_param, fixed=new_value)
             self._syncCellFromParam(self._qt_tree_model.itemFromIndex(i), selected_param)
+        if selected_indices:
+            self.parameterChanged.emit()
 
     def onSelectParamsForFitting(self):
         self.toggleParameterFixed(False)
