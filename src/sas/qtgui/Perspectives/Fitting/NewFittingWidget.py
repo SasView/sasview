@@ -27,7 +27,7 @@ class NewFittingWidget(QWidget, Ui_FittingWidgetUI):
         self._parent_perspective = parent_perspective
         self._data = data
         self._fitting_model = NewFittingModel(data, None)
-        self.recreateParameterListWidget()
+        self._createParameterListWidget()
         self._categories = Categories()
         self.setEnablementForDataLoaded()
         self.initCategoryOptions()
@@ -36,10 +36,19 @@ class NewFittingWidget(QWidget, Ui_FittingWidgetUI):
         self.cbModel.currentTextChanged.connect(self.onModelChange)
         self.cmdFit.clicked.connect(self.onFit)
 
-    def recreateParameterListWidget(self):
-        self._parameter_list_widget = ParameterListWidget(self.fitting_model, self.lstParams, self._parent_perspective)
+    def _createParameterListWidget(self):
+        self._parameter_list_widget = ParameterListWidget(self.fitting_model, self.lstParams, self)
         self._parameter_list_widget.parameterChanged.connect(self._updateFitButtonState)
         self._updateFitButtonState()
+
+    def _destroyParameterListWidget(self):
+        self._parameter_list_widget.parameterChanged.disconnect(self._updateFitButtonState)
+        self._parameter_list_widget.cleanup()
+        self._parameter_list_widget.deleteLater()
+
+    def recreateParameterListWidget(self):
+        self._destroyParameterListWidget()
+        self._createParameterListWidget()
 
     def _updateFitButtonState(self):
         self.cmdFit.setEnabled(self._fitting_model.can_fit)
