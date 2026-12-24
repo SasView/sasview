@@ -27,6 +27,11 @@ def _resolve_bounds(
     lower_bound: float | None = None,
     upper_bound: float | None = None,
 ) -> tuple[float, float]:
+    """
+    This functions takes in bounds which may be None, and will return a tuple
+    of bounds. If either bound is given as None, it'll fall back to the old
+    bound the parameter is currently configured to.
+    """
     cur_lo, cur_hi = param.prior.limits
     return (
         cur_lo if lower_bound is None else lower_bound,
