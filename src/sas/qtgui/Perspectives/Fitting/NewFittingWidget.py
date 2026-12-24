@@ -1,4 +1,3 @@
-from sas.qtgui.Perspectives.Fitting.ParameterListWidget import ParameterListWidget
 from typing import TYPE_CHECKING, cast
 
 from PySide6.QtWidgets import QWidget
@@ -9,6 +8,7 @@ from sasmodels.core import load_model_info
 
 from sas.qtgui.MainWindow.CategoryManager import Categories
 from sas.qtgui.Perspectives.Fitting.NewFittingModel import NewFittingModel
+from sas.qtgui.Perspectives.Fitting.ParameterListWidget import ParameterListWidget
 from sas.qtgui.Perspectives.Fitting.UI.FittingWidgetUI import Ui_FittingWidgetUI
 
 if TYPE_CHECKING:
