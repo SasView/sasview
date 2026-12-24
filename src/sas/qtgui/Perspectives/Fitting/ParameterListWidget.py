@@ -12,7 +12,7 @@ from typing import cast
 from bumps.parameter import Parameter
 from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtGui import QStandardItem, QStandardItemModel
-from PySide6.QtWidgets import QAbstractItemView, QTreeView
+from PySide6.QtWidgets import QAbstractItemView, QMessageBox, QTreeView
 
 from sasdata.quantities import units
 from sasdata.quantities.units import NamedUnit
@@ -229,9 +229,10 @@ class ParameterListWidget(QtWidgets.QWidget):
                         raise ValueError
                 case _:
                     return
-        # If the changes were rejected, revert back to what the model holds.
-        except ValueError:
+        # If the changes were rejected, revert back to what the model holds, and error to the user.
+        except ValueError as err:
             self._syncCellFromParam(item, param)
+            QMessageBox.critical(self, "Invalid Parameter", str(err))
             return
 
         self.parameterChanged.emit()
