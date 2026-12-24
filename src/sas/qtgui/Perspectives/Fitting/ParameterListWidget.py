@@ -5,7 +5,6 @@ This widget handles parameter selection, constraints, and editing for a paramete
 reducing the complexity in FittingWidget.
 """
 import logging
-import math
 from collections.abc import Callable
 from enum import IntEnum
 from typing import cast
@@ -69,68 +68,10 @@ def _is_checked(item: QStandardItem) -> bool:
     return item.checkState() == QtCore.Qt.CheckState.Checked
 
 
-def _c_locale() -> QtCore.QLocale:
-    locale = QtCore.QLocale.c()
-    locale.setNumberOptions(QtCore.QLocale.NumberOption.RejectGroupSeparator)
-    return locale
-
-
 def _format_unit(unit: NamedUnit) -> str:
     if unit == units.none:
         return "No Unit"
     return cast(str, unit.symbol)
-
-
-class _BoundValidator(QtGui.QDoubleValidator):
-    """QDoubleValidator that also accepts inf/-inf when within [bottom(), top()]."""
-
-    def validate(self, input_str: str, pos: int):
-        state, text, cursor = super().validate(input_str, pos)
-        if state != QtGui.QValidator.State.Invalid:
-            return state, text, cursor
-
-        stripped = input_str.strip().lower()
-        allowed: list[str] = []
-        if math.isinf(self.top()) and self.top() > 0:
-            allowed.extend(("inf", "+inf"))
-        if math.isinf(self.bottom()) and self.bottom() < 0:
-            allowed.append("-inf")
-
-        if stripped in allowed:
-            return QtGui.QValidator.State.Acceptable, input_str, pos
-        if stripped and any(target.startswith(stripped) for target in allowed):
-            return QtGui.QValidator.State.Intermediate, input_str, pos
-        return state, text, cursor
-
-
-class _ParameterItemDelegate(QtWidgets.QStyledItemDelegate):
-    def __init__(self, fitting_model: NewFittingModel, parent: QtCore.QObject | None = None):
-        super().__init__(parent)
-        self._fitting_model = fitting_model
-        self._locale = _c_locale()
-
-    def createEditor(self, parent, option, index):
-        editor = super().createEditor(parent, option, index)
-        if not isinstance(editor, QtWidgets.QLineEdit) or not self._fitting_model.model:
-            return editor
-
-        param = self._fitting_model.model_params.params[index.row()]
-        lo, hi = param.prior.limits
-        hard_lo, hard_hi = param.limits
-
-        match index.column():
-            case ParameterColumn.VALUE:
-                validator = QtGui.QDoubleValidator(lo, hi, 1000, editor)
-            case ParameterColumn.MIN:
-                validator = _BoundValidator(hard_lo, param.value, 1000, editor)
-            case ParameterColumn.MAX:
-                validator = _BoundValidator(param.value, hard_hi, 1000, editor)
-            case _:
-                return editor
-
-        validator.setLocale(self._locale)
-        editor.setValidator(validator)
-        return editor
 
 
 class ParameterListWidget(QtWidgets.QWidget):
@@ -148,7 +89,6 @@ class ParameterListWidget(QtWidgets.QWidget):
 
     # Fields
     _qt_tree_model: QStandardItemModel
-    _delegate: _ParameterItemDelegate | None
     _tree_view_setup: bool
 
     def __init__(
@@ -170,7 +110,6 @@ class ParameterListWidget(QtWidgets.QWidget):
 
         self.tree_view = parameter_tree
         self._qt_tree_model = QStandardItemModel(self)
-        self._delegate = None
         self._tree_view_setup = False
         self.tree_view.setModel(self._qt_tree_model)
         self.fitting_model = fitting_model
@@ -223,8 +162,6 @@ class ParameterListWidget(QtWidgets.QWidget):
         """Configure the tree view with context menu."""
         self.tree_view.setStyleSheet(PARAMETER_LIST_STYLESHEET)
         addHeadersToModel(self.tree_view.model())
-        self._delegate = _ParameterItemDelegate(self.fitting_model, self)
-        self.tree_view.setItemDelegate(self._delegate)
         self.tree_view.setEditTriggers(QAbstractItemView.CurrentChanged|QAbstractItemView.DoubleClicked|QAbstractItemView.EditKeyPressed|QAbstractItemView.SelectedClicked)
         self.tree_view.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.tree_view.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
