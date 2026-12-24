@@ -8,6 +8,7 @@ from sasmodels.core import load_model_info
 
 from sas.qtgui.MainWindow.CategoryManager import Categories
 from sas.qtgui.Perspectives.Fitting.NewFittingModel import NewFittingModel
+from sas.qtgui.Perspectives.Fitting.ParameterListWidget import ParameterListWidget
 from sas.qtgui.Perspectives.Fitting.UI.FittingWidgetUI import Ui_FittingWidgetUI
 
 if TYPE_CHECKING:
@@ -18,20 +19,39 @@ class NewFittingWidget(QWidget, Ui_FittingWidgetUI):
     _data: SasMeasurement | None
     _fitting_model: NewFittingModel
     _categories: Categories
+    _parameter_list_widget: ParameterListWidget
 
     def __init__(self, parent_perspective: "FittingWindow",  parent: QWidget | None = None, data: SasMeasurement | None = None):
         super().__init__(parent)
+        self.setupUi(self)
         self._parent_perspective = parent_perspective
         self._data = data
         self._fitting_model = NewFittingModel(data, None)
+        self._createParameterListWidget()
         self._categories = Categories()
-        self.setupUi(self)
         self.setEnablementForDataLoaded()
         self.initCategoryOptions()
 
         self.cbCategory.currentTextChanged.connect(self.onChangeCategory)
         self.cbModel.currentTextChanged.connect(self.onModelChange)
         self.cmdFit.clicked.connect(self.onFit)
+
+    def _createParameterListWidget(self):
+        self._parameter_list_widget = ParameterListWidget(self.fitting_model, self.lstParams, self)
+        self._parameter_list_widget.parameterChanged.connect(self._updateFitButtonState)
+        self._updateFitButtonState()
+
+    def _destroyParameterListWidget(self):
+        self._parameter_list_widget.parameterChanged.disconnect(self._updateFitButtonState)
+        self._parameter_list_widget.cleanup()
+        self._parameter_list_widget.deleteLater()
+
+    def recreateParameterListWidget(self):
+        self._destroyParameterListWidget()
+        self._createParameterListWidget()
+
+    def _updateFitButtonState(self):
+        self.cmdFit.setEnabled(self._fitting_model.can_fit)
 
     def initCategoryOptions(self):
         for category_name in self._categories.master_category_dict.keys():
@@ -55,6 +75,7 @@ class NewFittingWidget(QWidget, Ui_FittingWidgetUI):
 
     def onModelChange(self):
         self._fitting_model = NewFittingModel(self._data, load_model_info(self.current_model_name))
+        self.recreateParameterListWidget()
 
     def setEnablementForDataLoaded(self):
         if not self._data:
@@ -83,4 +104,5 @@ class NewFittingWidget(QWidget, Ui_FittingWidgetUI):
 
     def onFit(self):
         fit_data = self._fitting_model.do_fit()
+        self._parameter_list_widget.updateTreeFromParameters()
         self._parent_perspective.onNewFit(fit_data)
