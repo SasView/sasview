@@ -99,6 +99,10 @@ class NewFittingModel:
         raise ValueError(f"{param_name} doesn't exist in this model.")
 
     def get_raw_parameter_unit(self, param: Parameter) -> str:
+        # These assertions should always be True because the parameter tree
+        # should not be generated without a model, and parameters existing in
+        # that model. If they ever fail, then that indicates something wrong has
+        # happened.
         assert self._model_info, "No model has been selected."
         assert param.name, "Parameter has no name."
         return _get_raw_parameter_unit(self._model_info, param.name).strip()
