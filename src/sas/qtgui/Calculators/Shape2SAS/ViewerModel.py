@@ -72,6 +72,9 @@ class ViewerModel(QWidget):
         # remove shadows
         self.scatter.setShadowQuality(QtGraphs3D.ShadowQuality.None_)
 
+        # Allow negative vertical camera angles (e.g. ZX view at -90 deg)
+        self.scatter.setMinCameraYRotation(-90.0)
+
         """
         NOTE: Orignal intend was to create
         QScatter3DSeries() in setPlot() method. However,
