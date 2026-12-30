@@ -6,7 +6,7 @@ from PySide6.QtGraphs import QScatter3DSeries, QScatterDataItem, QtGraphs3D, QVa
 from PySide6.QtGraphsWidgets import Q3DScatterWidgetItem
 from PySide6.QtGui import QVector3D
 from PySide6.QtQuickWidgets import QQuickWidget
-from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QSizePolicy, QSpacerItem, QVBoxLayout, QWidget
 
 from sas.qtgui.Calculators.Shape2SAS.PlotAspects.plotAspects import ViewerPlotDesign
 
@@ -55,11 +55,11 @@ class ViewerModel(QWidget):
     """Graphics view of designed model"""
 
     def __init__(self, parent=None):
-        super().__init__(parent)
+        super().__init__()
 
         ### Qt setup ###
         ### 3D plot view of model
-        self.scatterContainer = QWidget(self)
+        self.scatterContainer = QWidget()
         scatterLayout = QVBoxLayout(self.scatterContainer)
         scatterLayout.setContentsMargins(0, 0, 0, 0)
 
