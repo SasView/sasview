@@ -107,7 +107,7 @@ class ViewerModel(QWidget):
         self.viewerButtons.pushButton_2.clicked.connect(self.onXYClicked)
         self.viewerButtons.pushButton_3.clicked.connect(self.onYZClicked)
         self.viewerButtons.pushButton.clicked.connect(self.onZXClicked)
-        self.scatter.scene().activeCamera().zoomLevelChanged.connect(self.onZoomChanged)
+        self.scatter.cameraZoomLevelChanged.connect(self.onZoomChanged)
         self.viewerModelRadius.doubleSpinBox.valueChanged.connect(self.setZoom)
 
         # 2D plot of P(q)
