@@ -2,9 +2,11 @@
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 from PySide6.QtCore import QSize
-from PySide6.QtDataVisualization import Q3DScatter, QScatter3DSeries, QScatterDataItem, QValue3DAxis
+from PySide6.QtGraphs import QScatter3DSeries, QScatterDataItem, QtGraphs3D, QValue3DAxis
+from PySide6.QtGraphsWidgets import Q3DScatterWidgetItem
 from PySide6.QtGui import QVector3D
-from PySide6.QtWidgets import QLabel, QSizePolicy, QSpacerItem, QVBoxLayout, QWidget
+from PySide6.QtQuickWidgets import QQuickWidget
+from PySide6.QtWidgets import QSizePolicy, QVBoxLayout, QWidget
 
 from sas.qtgui.Calculators.Shape2SAS.PlotAspects.plotAspects import ViewerPlotDesign
 
