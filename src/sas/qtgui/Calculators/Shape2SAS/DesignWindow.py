@@ -94,7 +94,7 @@ class DesignWindow(QDialog, Ui_Shape2SAS, Perspective):
         self.line2.setHidden(True)
 
         # Create layout for build model tab
-        self.viewerModel = ViewerModel()
+        self.viewerModel = ViewerModel(self)
         self.subunitTable = SubunitTable(self.onClickingPlot)
 
         modelVbox = QVBoxLayout()
