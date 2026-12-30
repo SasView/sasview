@@ -269,14 +269,17 @@ class ViewerModel(QWidget):
     def onXYClicked(self):
         """XY view"""
         self.scatter.setCameraPosition(0, 0, 110)
+        self.scatterWidget.rootObject().update()
 
     def onYZClicked(self):
         """YZ view"""
         self.scatter.setCameraPosition(-90, 0, 110)
+        self.scatterWidget.rootObject().update()
 
     def onZXClicked(self):
         """ZX view"""
         self.scatter.setCameraPosition(0, -90, 110)
+        self.scatterWidget.rootObject().update()
 
     def setZoom(self):
         """Zoom in/out"""
