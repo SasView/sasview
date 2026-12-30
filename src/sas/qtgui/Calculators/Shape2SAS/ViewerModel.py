@@ -55,7 +55,7 @@ class ViewerModel(QWidget):
     """Graphics view of designed model"""
 
     def __init__(self, parent=None):
-        super().__init__()
+        super().__init__(parent)
 
         ### Qt setup ###
         ###3D plot view of model
