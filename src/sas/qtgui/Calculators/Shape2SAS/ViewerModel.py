@@ -2,8 +2,10 @@
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 from PySide6.QtCore import QSize
-from PySide6.QtDataVisualization import Q3DScatter, QScatter3DSeries, QScatterDataItem, QValue3DAxis
+from PySide6.QtGraphs import QScatter3DSeries, QScatterDataItem, QtGraphs3D, QValue3DAxis
+from PySide6.QtGraphsWidgets import Q3DScatterWidgetItem
 from PySide6.QtGui import QVector3D
+from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import QLabel, QSizePolicy, QSpacerItem, QVBoxLayout, QWidget
 
 from sas.qtgui.Calculators.Shape2SAS.PlotAspects.plotAspects import ViewerPlotDesign
@@ -56,11 +58,22 @@ class ViewerModel(QWidget):
         super().__init__()
 
         ### Qt setup ###
-        ###3D plot view of model
-        self.scatter = Q3DScatter()
+        ### 3D plot view of model
+        self.scatterContainer = QWidget()
+        scatterLayout = QVBoxLayout(self.scatterContainer)
+        scatterLayout.setContentsMargins(0, 0, 0, 0)
+
+        self.scatterWidget = QQuickWidget(self.scatterContainer)
+        self.scatterWidget.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
+        self.scatter = Q3DScatterWidgetItem(self.scatterContainer)
+        self.scatter.setWidget(self.scatterWidget)
+        scatterLayout.addWidget(self.scatterWidget)
 
         # remove shadows
-        self.scatter.setShadowQuality(Q3DScatter.ShadowQuality.ShadowQualityNone)
+        self.scatter.setShadowQuality(QtGraphs3D.ShadowQuality.None_)
+
+        # Allow negative vertical camera angles (e.g. ZX view at -90 deg)
+        self.scatter.setMinCameraYRotation(-90.0)
 
         """
         NOTE: Orignal intend was to create
@@ -81,11 +94,10 @@ class ViewerModel(QWidget):
         self.scatter.addSeries(self.seriesBlue)
         self.dict_series = {"Red": self.seriesRed, "Green": self.seriesGreen, "Blue": self.seriesBlue}
 
-        self.scatterContainer = QWidget.createWindowContainer(self.scatter)
-        self.scatter.setMinimumSize(QSize(271, 271))
+        self.scatterContainer.setMinimumSize(QSize(271, 271))
         self.scatter.setHorizontalAspectRatio(1.0)
         self.scatter.setAspectRatio(1.0)
-        self.scatterContainer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.scatterContainer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
         self.initialiseAxis()
 
@@ -97,7 +109,7 @@ class ViewerModel(QWidget):
         self.viewerButtons.pushButton_2.clicked.connect(self.onXYClicked)
         self.viewerButtons.pushButton_3.clicked.connect(self.onYZClicked)
         self.viewerButtons.pushButton.clicked.connect(self.onZXClicked)
-        self.scatter.scene().activeCamera().zoomLevelChanged.connect(self.onZoomChanged)
+        self.scatter.cameraZoomLevelChanged.connect(self.onZoomChanged)
         self.viewerModelRadius.doubleSpinBox.valueChanged.connect(self.setZoom)
 
         # 2D plot of P(q)
@@ -172,9 +184,9 @@ class ViewerModel(QWidget):
         self.Y_ax.setLabelFormat("%.2f")
         self.Z_ax.setLabelFormat("%.2f")
 
-        self.X_ax.setLabelAutoRotation(30)  # Set the label auto-rotation
-        self.Y_ax.setLabelAutoRotation(30)
-        self.Z_ax.setLabelAutoRotation(30)
+        self.X_ax.setLabelAutoAngle(30)  # Set the label auto-rotation
+        self.Y_ax.setLabelAutoAngle(30)
+        self.Z_ax.setLabelAutoAngle(30)
 
         self.X_ax.setTitleVisible(True)
         self.Y_ax.setTitleVisible(True)
@@ -256,23 +268,26 @@ class ViewerModel(QWidget):
 
     def onXYClicked(self):
         """XY view"""
-        self.scatter.scene().activeCamera().setCameraPosition(0, 0, 110)
+        self.scatter.setCameraPosition(0, 0, 110)
+        self.scatterWidget.rootObject().update()
 
     def onYZClicked(self):
         """YZ view"""
-        self.scatter.scene().activeCamera().setCameraPosition(-90, 0, 110)
+        self.scatter.setCameraPosition(-90, 0, 110)
+        self.scatterWidget.rootObject().update()
 
     def onZXClicked(self):
         """ZX view"""
-        self.scatter.scene().activeCamera().setCameraPosition(0, -90, 110)
+        self.scatter.setCameraPosition(0, -90, 110)
+        self.scatterWidget.rootObject().update()
 
     def setZoom(self):
         """Zoom in/out"""
-        self.scatter.scene().activeCamera().setZoomLevel(self.viewerModelRadius.doubleSpinBox.value())
+        self.scatter.setCameraZoomLevel(self.viewerModelRadius.doubleSpinBox.value())
 
     def onZoomChanged(self):
         """Change zoom value on doubleSpinBox"""
-        zoom_val = self.scatter.scene().activeCamera().zoomLevel()
+        zoom_val = self.scatter.cameraZoomLevel()
         self.viewerModelRadius.doubleSpinBox.setValue(zoom_val)
 
     def setClearScatteringPlot(self):
@@ -289,7 +304,7 @@ class ViewerModel(QWidget):
             series.dataProxy().resetArray(data)
 
         # reset view
-        self.scatter.scene().activeCamera().setCameraPosition(0, 0, 110)
+        self.scatter.setCameraPosition(0, 0, 110)
 
         # reset axis
         self.setAxis((-10, 10), (-10, 10), (-10, 10))

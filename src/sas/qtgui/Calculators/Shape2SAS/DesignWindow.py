@@ -320,11 +320,7 @@ class DesignWindow(QDialog, Ui_Shape2SAS, Perspective):
 
             self.viewerPanel.show()
             self.profilePanel.hide()
-
-            # Q3DScatter is a native window and must be explicitly shown
-            self.viewerModel.scatterContainer.show()
-            self.viewerModel.scatter.setVisible(True)
-            self.viewerModel.scatter.requestUpdate()
+            self.viewerModel.scatterWidget.update()
 
         elif current_tab is self.scatteringTab:
             # Move the profile panel into the profile-only tab
@@ -336,10 +332,6 @@ class DesignWindow(QDialog, Ui_Shape2SAS, Perspective):
             self.viewerPanel.hide()
             self.profilePanel.show()
 
-            # Explicitly hide the native 3D window to prevent overlays
-            self.viewerModel.scatter.setVisible(False)
-            self.viewerModel.scatterContainer.hide()
-
             # Wait until the tab has its final size before fitting the plot
             QTimer.singleShot(0, self.fitScatteringProfile)
 
@@ -350,10 +342,7 @@ class DesignWindow(QDialog, Ui_Shape2SAS, Perspective):
 
             self.viewerPanel.show()
             self.profilePanel.show()
-
-            self.viewerModel.scatterContainer.show()
-            self.viewerModel.scatter.setVisible(True)
-            self.viewerModel.scatter.requestUpdate()
+            self.viewerModel.scatterWidget.update()
 
             QTimer.singleShot(0, self.fitScatteringProfile)
 
@@ -751,7 +740,7 @@ class DesignWindow(QDialog, Ui_Shape2SAS, Perspective):
         else:
             self.viewerModel.setClearScatteringPlot()
 
-        # Restore the correct native-window visibility and plot sizing
+        # Restore the correct panel visibility and plot sizing
         self.onPlotTabChanged(self.plotTabs.currentIndex())
 
     def onSubunitTableReset(self):
