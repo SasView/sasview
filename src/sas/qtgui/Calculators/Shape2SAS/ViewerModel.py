@@ -70,7 +70,7 @@ class ViewerModel(QWidget):
         scatterLayout.addWidget(self.scatterWidget)
 
         # remove shadows
-        self.scatter.setShadowQuality(Q3DScatter.ShadowQuality.ShadowQualityNone)
+        self.scatter.setShadowQuality(QtGraphs3D.ShadowQuality.None_)
 
         """
         NOTE: Orignal intend was to create
@@ -95,7 +95,7 @@ class ViewerModel(QWidget):
         self.scatter.setMinimumSize(QSize(271, 271))
         self.scatter.setHorizontalAspectRatio(1.0)
         self.scatter.setAspectRatio(1.0)
-        self.scatterContainer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.scatterContainer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
         self.initialiseAxis()
 
