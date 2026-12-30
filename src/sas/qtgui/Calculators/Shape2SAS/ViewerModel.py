@@ -182,9 +182,9 @@ class ViewerModel(QWidget):
         self.Y_ax.setLabelFormat("%.2f")
         self.Z_ax.setLabelFormat("%.2f")
 
-        self.X_ax.setLabelAutoRotation(30)  # Set the label auto-rotation
-        self.Y_ax.setLabelAutoRotation(30)
-        self.Z_ax.setLabelAutoRotation(30)
+        self.X_ax.setLabelAutoAngle(30)  # Set the label auto-rotation
+        self.Y_ax.setLabelAutoAngle(30)
+        self.Z_ax.setLabelAutoAngle(30)
 
         self.X_ax.setTitleVisible(True)
         self.Y_ax.setTitleVisible(True)
@@ -266,23 +266,23 @@ class ViewerModel(QWidget):
 
     def onXYClicked(self):
         """XY view"""
-        self.scatter.scene().activeCamera().setCameraPosition(0, 0, 110)
+        self.scatter.setCameraPosition(0, 0, 110)
 
     def onYZClicked(self):
         """YZ view"""
-        self.scatter.scene().activeCamera().setCameraPosition(-90, 0, 110)
+        self.scatter.setCameraPosition(-90, 0, 110)
 
     def onZXClicked(self):
         """ZX view"""
-        self.scatter.scene().activeCamera().setCameraPosition(0, -90, 110)
+        self.scatter.setCameraPosition(0, -90, 110)
 
     def setZoom(self):
         """Zoom in/out"""
-        self.scatter.scene().activeCamera().setZoomLevel(self.viewerModelRadius.doubleSpinBox.value())
+        self.scatter.setCameraZoomLevel(self.viewerModelRadius.doubleSpinBox.value())
 
     def onZoomChanged(self):
         """Change zoom value on doubleSpinBox"""
-        zoom_val = self.scatter.scene().activeCamera().zoomLevel()
+        zoom_val = self.scatter.cameraZoomLevel()
         self.viewerModelRadius.doubleSpinBox.setValue(zoom_val)
 
     def setClearScatteringPlot(self):
@@ -299,7 +299,7 @@ class ViewerModel(QWidget):
             series.dataProxy().resetArray(data)
 
         # reset view
-        self.scatter.scene().activeCamera().setCameraPosition(0, 0, 110)
+        self.scatter.setCameraPosition(0, 0, 110)
 
         # reset axis
         self.setAxis((-10, 10), (-10, 10), (-10, 10))
