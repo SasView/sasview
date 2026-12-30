@@ -58,8 +58,16 @@ class ViewerModel(QWidget):
         super().__init__(parent)
 
         ### Qt setup ###
-        ###3D plot view of model
-        self.scatter = Q3DScatter()
+        ### 3D plot view of model
+        self.scatterContainer = QWidget(self)
+        scatterLayout = QVBoxLayout(self.scatterContainer)
+        scatterLayout.setContentsMargins(0, 0, 0, 0)
+
+        self.scatterWidget = QQuickWidget(self.scatterContainer)
+        self.scatterWidget.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
+        self.scatter = Q3DScatterWidgetItem(self.scatterContainer)
+        self.scatter.setWidget(self.scatterWidget)
+        scatterLayout.addWidget(self.scatterWidget)
 
         # remove shadows
         self.scatter.setShadowQuality(Q3DScatter.ShadowQuality.ShadowQualityNone)
